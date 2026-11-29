@@ -2,6 +2,7 @@ package com.apichat.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,12 +47,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -203,16 +207,26 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         )
                     }
                 } else {
-                    NebulaView(
-                        memories = filtered,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp),
-                        onSelect = {
-                            editing = it
-                            showEditor = true
-                        }
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        NebulaView(
+                            memories = filtered,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(12.dp),
+                            onSelect = {
+                                editing = it
+                                showEditor = true
+                            }
+                        )
+                        Text(
+                            text = "共 ${filtered.size} 条 · 点节点编辑，同标签自动连线",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -350,9 +364,13 @@ private fun NebulaView(
         label = "twinkle"
     )
     val haptic = LocalHapticFeedback.current
+    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
 
     Canvas(
-        modifier = modifier.pointerInput(memories) {
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF06322E).copy(alpha = 0.86f))
+            .pointerInput(memories) {
             detectTapGestures { offset ->
                 val positions = nebulaPositions(
                     memories,
@@ -427,6 +445,20 @@ private fun NebulaView(
                     radius = 14.dp.toPx(),
                     center = point,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx())
+                )
+            }
+
+            if (memories.size <= 40) {
+                val label = textMeasurer.measure(
+                    text = androidx.compose.ui.text.AnnotatedString(memory.content.take(10)),
+                    style = androidx.compose.ui.text.TextStyle(
+                        color = Color(0xFFD7F5EF).copy(alpha = 0.9f),
+                        fontSize = 10.sp
+                    )
+                )
+                drawText(
+                    textLayoutResult = label,
+                    topLeft = Offset(point.x - label.size.width / 2f, point.y + 10.dp.toPx())
                 )
             }
         }
