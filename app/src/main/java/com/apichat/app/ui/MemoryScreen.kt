@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,14 +42,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -72,6 +77,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 @Composable
 fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
@@ -219,7 +225,7 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                             }
                         )
                         Text(
-                            text = "共 ${filtered.size} 条 · 点节点编辑，同标签自动连线",
+                            text = "共 ${filtered.size} 条 · 拖动旋转 · 双指缩放 · 点节点编辑",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -353,104 +359,166 @@ private fun NebulaView(
     modifier: Modifier = Modifier,
     onSelect: (Memory) -> Unit
 ) {
-    val transition = rememberInfiniteTransition(label = "nebula")
-    val twinkle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4_200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "twinkle"
-    )
     val haptic = LocalHapticFeedback.current
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val time = remember { mutableFloatStateOf(0f) }
+    var yawOffset by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(-0.28f) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(Unit) {
+        var start = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (start == 0L) start = now
+                time.floatValue = (now - start) / 1_000_000_000f
+            }
+        }
+    }
+
+    val nodes = remember(memories) { layoutNodes3D(memories) }
+    val stars = remember {
+        val random = Random(20261129)
+        List(170) {
+            val u = random.nextFloat() * 2f - 1f
+            val theta = random.nextFloat() * 6.2831855f
+            val r = sqrt((1f - u * u).coerceAtLeast(0f))
+            Star3D(
+                x = cos(theta) * r,
+                y = u,
+                z = sin(theta) * r,
+                size = 0.5f + random.nextFloat() * 1.2f,
+                brightness = 0.2f + random.nextFloat() * 0.6f
+            )
+        }
+    }
 
     Canvas(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF06322E).copy(alpha = 0.86f))
-            .pointerInput(memories) {
-            detectTapGestures { offset ->
-                val positions = nebulaPositions(
-                    memories,
-                    size.width.toFloat(),
-                    size.height.toFloat()
-                )
-                val nearest = positions.minByOrNull { (_, point) -> (point - offset).getDistance() }
-                if (nearest != null && (nearest.second - offset).getDistance() < 42.dp.toPx()) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSelect(nearest.first)
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, gestureZoom, _ ->
+                    yawOffset += pan.x * 0.01f
+                    pitch = (pitch - pan.y * 0.008f).coerceIn(-1.25f, 1.25f)
+                    zoom = (zoom * gestureZoom).coerceIn(0.65f, 2.2f)
                 }
             }
-        }
-    ) {
-        val positions = nebulaPositions(memories, size.width, size.height)
-
-        // 共享标签之间的连线
-        for (i in positions.indices) {
-            for (j in i + 1 until positions.size) {
-                val shared = positions[i].first.tagList.intersect(positions[j].first.tagList)
-                if (shared.isNotEmpty()) {
-                    drawLine(
-                        color = Color(0xFF6EE7D8).copy(alpha = 0.10f),
-                        start = positions[i].second,
-                        end = positions[j].second,
-                        strokeWidth = 0.8.dp.toPx()
+            .pointerInput(nodes) {
+                detectTapGestures { offset ->
+                    val radius = min(size.width, size.height) / 2f * 0.78f
+                    val projected = projectNodes(
+                        nodes,
+                        yawOffset + time.floatValue * 0.10f,
+                        pitch,
+                        size.width / 2f,
+                        size.height / 2f,
+                        radius,
+                        zoom
                     )
+                    val nearest = projected.minByOrNull { (it.point - offset).getDistance() }
+                    if (nearest != null && (nearest.point - offset).getDistance() < 46.dp.toPx()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSelect(nearest.memory)
+                    }
                 }
             }
-        }
+    ) {
+        val yaw = yawOffset + time.floatValue * 0.10f
+        val centerX = size.width / 2f
+        val centerY = size.height / 2f
+        val baseRadius = size.minDimension / 2f * 0.78f
+        val elapsed = time.floatValue
 
-        // 中心微光
-        drawCircle(
-            brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF5EEAD4).copy(alpha = 0.10f + 0.05f * twinkle),
-                    Color.Transparent
-                ),
-                center = center,
-                radius = size.minDimension * 0.35f
-            ),
-            radius = size.minDimension * 0.35f,
-            center = center
+        // 深空底色
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF010D0C), Color(0xFF042421), Color(0xFF010A09))
+            )
         )
 
-        positions.forEachIndexed { index, (memory, point) ->
-            val phase = (twinkle + index * 0.13f) % 1f
-            val pulse = 0.5f + 0.5f * sin(phase * 6.2831855f)
-            val color = memoryColor(memory)
+        // 星空：随视角旋转产生视差
+        stars.forEach { star ->
+            val (point, _, scale) = projectPoint(
+                star.x, star.y, star.z, yaw, pitch, centerX, centerY, baseRadius * 2.6f
+            )
+            val flicker = 0.65f + 0.35f * sin(elapsed * 2.1f + star.x * 11f + star.y * 7f)
+            val alpha = (star.brightness * flicker * scale).coerceIn(0.05f, 0.8f)
+            drawCircle(
+                color = Color.White.copy(alpha = alpha),
+                radius = star.size * density * 0.6f,
+                center = point
+            )
+        }
+
+        // 中心光晕
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF5EEAD4).copy(alpha = 0.10f + 0.04f * sin(elapsed)),
+                    Color.Transparent
+                ),
+                center = Offset(centerX, centerY),
+                radius = size.minDimension * 0.42f
+            ),
+            radius = size.minDimension * 0.42f,
+            center = Offset(centerX, centerY)
+        )
+
+        val projected = projectNodes(nodes, yaw, pitch, centerX, centerY, baseRadius, zoom)
+
+        // 共享标签之间的连线
+        for (i in projected.indices) {
+            for (j in i + 1 until projected.size) {
+                val shared = projected[i].memory.tagList.intersect(projected[j].memory.tagList)
+                if (shared.isEmpty()) continue
+                drawLine(
+                    color = Color(0xFF6EE7D8).copy(
+                        alpha = 0.05f + 0.06f * min(projected[i].scale, projected[j].scale)
+                    ),
+                    start = projected[i].point,
+                    end = projected[j].point,
+                    strokeWidth = 0.7.dp.toPx()
+                )
+            }
+        }
+
+        // 由远及近绘制节点
+        projected.sortedByDescending { it.depth }.forEachIndexed { index, node ->
+            val pulse = 0.5f + 0.5f * sin(elapsed * 1.6f + index * 1.3f)
+            val color = memoryColor(node.memory)
+            val scale = node.scale
+            val point = node.point
 
             drawCircle(
-                color = color.copy(alpha = 0.10f + 0.22f * pulse),
-                radius = (16f + 8f * pulse) * density,
+                color = color.copy(alpha = (0.10f + 0.20f * pulse) * scale),
+                radius = (15f * scale + 7f * pulse) * density,
                 center = point
             )
             drawCircle(
-                color = color.copy(alpha = 0.9f),
-                radius = (3.4f + 1.2f * pulse) * density,
+                color = color.copy(alpha = (0.55f + 0.4f * pulse) * scale.coerceAtMost(1f)),
+                radius = (3.3f * scale + 1.2f * pulse) * density,
                 center = point
             )
-            if (memory.pinned) {
+            if (node.memory.pinned) {
                 drawCircle(
-                    color = Color(0xFFFDE68A).copy(alpha = 0.7f),
-                    radius = 8.dp.toPx(),
+                    color = Color(0xFFFDE68A).copy(alpha = 0.75f),
+                    radius = 8.dp.toPx() * scale,
                     center = point,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
                 )
             }
-            if (memory.importance >= 4) {
+            if (node.memory.importance >= 4) {
                 drawCircle(
-                    color = color.copy(alpha = 0.35f),
-                    radius = 14.dp.toPx(),
+                    color = color.copy(alpha = 0.32f),
+                    radius = 14.dp.toPx() * scale,
                     center = point,
                     style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx())
                 )
             }
 
-            if (memories.size <= 40) {
+            if (memories.size <= 40 && scale > 0.98f) {
                 val label = textMeasurer.measure(
-                    text = androidx.compose.ui.text.AnnotatedString(memory.content.take(10)),
+                    text = androidx.compose.ui.text.AnnotatedString(node.memory.content.take(10)),
                     style = androidx.compose.ui.text.TextStyle(
                         color = Color(0xFFD7F5EF).copy(alpha = 0.9f),
                         fontSize = 10.sp
@@ -472,27 +540,78 @@ private fun memoryColor(memory: Memory): Color = when (memory.kind) {
     else -> Color(0xFF5EEAD4)
 }
 
-private fun nebulaPositions(
-    memories: List<Memory>,
-    width: Float,
-    height: Float
-): List<Pair<Memory, Offset>> {
+private data class Star3D(
+    val x: Float,
+    val y: Float,
+    val z: Float,
+    val size: Float,
+    val brightness: Float
+)
+
+private data class Node3D(val memory: Memory, val x: Float, val y: Float, val z: Float)
+
+private data class Projected(val memory: Memory, val point: Offset, val depth: Float, val scale: Float)
+
+/** 把记忆均匀分布到球面上（斐波那契球） */
+private fun layoutNodes3D(memories: List<Memory>): List<Node3D> {
     if (memories.isEmpty()) return emptyList()
-    val centerX = width / 2f
-    val centerY = height / 2f
-    val maxRadius = min(width, height) / 2f * 0.86f
+    if (memories.size == 1) return listOf(Node3D(memories.first(), 0f, 0f, 0f))
+    val count = memories.size
     return memories.mapIndexed { index, memory ->
-        val ratio = if (memories.size == 1) {
-            0.12f
-        } else {
-            sqrt((index + 0.6f) / memories.size)
-        }
-        val angle = index * 2.39996f
-        memory to Offset(
-            centerX + cos(angle) * ratio * maxRadius,
-            centerY + sin(angle) * ratio * maxRadius
+        val y = if (count == 1) 0f else 1f - (index + 0.5f) * 2f / count
+        val radius = sqrt((1f - y * y).coerceAtLeast(0f))
+        val theta = index * 2.39996f
+        Node3D(
+            memory = memory,
+            x = cos(theta) * radius,
+            y = y,
+            z = sin(theta) * radius
         )
     }
+}
+
+/** 透视投影：绕 Y 轴旋转后再绕 X 轴俯仰 */
+private fun projectPoint(
+    x: Float,
+    y: Float,
+    z: Float,
+    yaw: Float,
+    pitch: Float,
+    centerX: Float,
+    centerY: Float,
+    radius: Float
+): Triple<Offset, Float, Float> {
+    val cosYaw = cos(yaw)
+    val sinYaw = sin(yaw)
+    val x1 = x * cosYaw + z * sinYaw
+    val z1 = -x * sinYaw + z * cosYaw
+
+    val cosPitch = cos(pitch)
+    val sinPitch = sin(pitch)
+    val y2 = y * cosPitch - z1 * sinPitch
+    val z2 = y * sinPitch + z1 * cosPitch
+
+    val scale = (2.6f / (3.0f + z2)).coerceIn(0.55f, 1.45f)
+    return Triple(
+        Offset(centerX + x1 * radius * scale, centerY + y2 * radius * scale),
+        z2,
+        scale
+    )
+}
+
+private fun projectNodes(
+    nodes: List<Node3D>,
+    yaw: Float,
+    pitch: Float,
+    centerX: Float,
+    centerY: Float,
+    radius: Float,
+    zoom: Float
+): List<Projected> = nodes.map { node ->
+    val (point, depth, scale) = projectPoint(
+        node.x, node.y, node.z, yaw, pitch, centerX, centerY, radius * zoom
+    )
+    Projected(node.memory, point, depth, scale)
 }
 
 @Composable
