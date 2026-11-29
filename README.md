@@ -79,4 +79,4 @@ app/src/main/java/com/apichat/app/
 
 ## License
 
-暂未添加开源协议，欢迎通过 Issue 讨论。
+本项目采用 [MIT License](LICENSE)。
