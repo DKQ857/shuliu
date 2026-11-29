@@ -29,7 +29,20 @@ import java.io.File
 fun UpdateDialog(viewModel: ChatViewModel) {
     val state by viewModel.updateState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val info = state.info ?: return
+    val info = state.info
+
+    if (info == null) {
+        val message = state.message ?: return
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdate,
+            title = { Text("检查更新") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissUpdate) { Text("知道了") }
+            }
+        )
+        return
+    }
 
     if (state.downloading) {
         AlertDialog(

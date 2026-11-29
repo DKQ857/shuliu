@@ -54,6 +54,7 @@ data class UpdateState(
     val downloading: Boolean = false,
     val progress: Float = -1f,
     val readyFile: File? = null,
+    val message: String? = null,
     val error: String? = null
 )
 
@@ -622,14 +623,17 @@ class ChatViewModel(
             settings.markUpdateChecked()
 
             _updateState.value = when {
-                info == null -> UpdateState()
+                info == null -> if (manual) {
+                    UpdateState(message = "检查更新失败，请稍后再试")
+                } else {
+                    UpdateState()
+                }
                 info.versionCode > BuildConfig.VERSION_CODE -> UpdateState(info = info)
-                else -> UpdateState()
-            }
-            when {
-                info == null && manual -> _notice.tryEmit("检查更新失败，请稍后再试")
-                info != null && info.versionCode <= BuildConfig.VERSION_CODE && manual ->
-                    _notice.tryEmit("已是最新版本")
+                else -> if (manual) {
+                    UpdateState(message = "已是最新版本 v${BuildConfig.VERSION_NAME}")
+                } else {
+                    UpdateState()
+                }
             }
         }
     }

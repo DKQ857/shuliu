@@ -58,6 +58,30 @@ object UpdateChecker {
     }
 
     fun download(url: String, target: File, onProgress: (Long, Long) -> Unit): File {
+        var lastError: Exception? = null
+        candidates(url).forEach { candidate ->
+            try {
+                if (target.exists()) target.delete()
+                downloadOnce(candidate, target, onProgress)
+                return target
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("下载失败")
+    }
+
+    /** GitHub 资源在部分网络下不可达，优先走镜像，最后回退直连 */
+    private fun candidates(url: String): List<String> {
+        if (!url.contains("github.com/")) return listOf(url)
+        return listOf(
+            "https://ghproxy.net/$url",
+            "https://gh-proxy.com/$url",
+            url
+        )
+    }
+
+    private fun downloadOnce(url: String, target: File, onProgress: (Long, Long) -> Unit) {
         val request = Request.Builder().url(url).build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -78,6 +102,5 @@ object UpdateChecker {
             }
         }
         if (target.length() <= 0L) throw IOException("下载内容为空")
-        return target
     }
 }
