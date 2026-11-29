@@ -11,6 +11,10 @@ data class Conversation(
     val title: String = "新对话",
     val providerId: Long? = null,
     val model: String? = null,
+    /** 滚动摘要：更早对话的模型级压缩结果 */
+    val summary: String = "",
+    /** 已经并入摘要的最后一条消息 id */
+    val summarizedUpTo: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

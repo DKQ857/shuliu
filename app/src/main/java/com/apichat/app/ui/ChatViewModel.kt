@@ -39,6 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val KEEP_RECENT_MESSAGES = 12
+/** 每累计约 12 条（≈6 轮）旧消息做一次模型摘要 */
+private const val SUMMARY_BATCH = 12
 private val IMAGE_HINTS = listOf("图", "照片", "截图", "这张", "那张", "原图", "画面", "图中")
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -247,7 +249,13 @@ class ChatViewModel(
                     repository.getMessages(conversationId)
                         .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
                 }
-                val history = withContext(Dispatchers.IO) { buildHistory(allMessages) }
+                val history = withContext(Dispatchers.IO) {
+                    buildHistory(allMessages, conversation.summarizedUpTo)
+                }
+
+                val summaryBlock = conversation.summary.takeIf { it.isNotBlank() }
+                    ?.let { "【对话历史摘要】$it" }
+                    .orEmpty()
 
                 val latestUserText = allMessages.lastOrNull { it.role == "user" }?.content.orEmpty()
                 val recalled = if (settings.memoryEnabled && latestUserText.isNotBlank()) {
@@ -275,7 +283,7 @@ class ChatViewModel(
                 val params = ChatParams(
                     model = model,
                     messages = history,
-                    systemPrompt = listOf(settings.systemPrompt, memoryBlock)
+                    systemPrompt = listOf(settings.systemPrompt, summaryBlock, memoryBlock)
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n"),
                     temperature = settings.temperature,
@@ -308,19 +316,21 @@ class ChatViewModel(
                     _streamingText.value = ""
                     _streamingReasoning.value = ""
 
-                    if (!cancelled && failure == null && content.isNotBlank() &&
-                        settings.memoryEnabled && settings.memoryAutoWrite
-                    ) {
+                    if (!cancelled && failure == null && content.isNotBlank()) {
+                        val reply = content
                         viewModelScope.launch(Dispatchers.IO) {
-                            val userText = repository.getMessages(conversationId)
-                                .lastOrNull { it.role == "user" }
-                                ?.content
-                                .orEmpty()
-                            if (userText.isNotBlank()) {
-                                runCatching {
-                                    writeMemories(provider, model, conversationId, userText, content)
+                            if (settings.memoryEnabled && settings.memoryAutoWrite) {
+                                val userText = repository.getMessages(conversationId)
+                                    .lastOrNull { it.role == "user" }
+                                    ?.content
+                                    .orEmpty()
+                                if (userText.isNotBlank()) {
+                                    runCatching {
+                                        writeMemories(provider, model, conversationId, userText, reply)
+                                    }
                                 }
                             }
+                            runCatching { maybeSummarize(conversationId, provider, model) }
                         }
                     }
                 }
@@ -345,16 +355,20 @@ class ChatViewModel(
      * 2. 只有最新一条用户消息里的图片会真的发送原图；
      * 3. 旧图片仅在话题与图片相关时注入已生成的文字描述，否则完全不注入。
      */
-    private fun buildHistory(all: List<Message>): List<ApiMessage> {
+    private fun buildHistory(all: List<Message>, summarizedUpTo: Long): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
-        val latestUser = all.lastOrNull { it.role == "user" }
+        // 已并入摘要的消息不再发送
+        val visible = all.filter { it.id > summarizedUpTo }
+        if (visible.isEmpty()) return emptyList()
+
+        val latestUser = visible.lastOrNull { it.role == "user" }
         val wantsImage = latestUser?.content?.let { text ->
             IMAGE_HINTS.any { text.contains(it) }
         } == true
 
-        val recent = all.takeLast(KEEP_RECENT_MESSAGES)
-        val older = all.dropLast(KEEP_RECENT_MESSAGES)
+        val recent = visible.takeLast(KEEP_RECENT_MESSAGES)
+        val older = visible.dropLast(KEEP_RECENT_MESSAGES)
         val result = mutableListOf<ApiMessage>()
 
         if (older.isNotEmpty()) {
@@ -517,6 +531,61 @@ class ChatViewModel(
             }
             existing = repository.getMemories()
         }
+    }
+
+    /**
+     * 模型滚动摘要：未摘要的旧消息累计到约 12 条（≈6 轮）时，
+     * 把「已有摘要 + 这批旧消息」压成一段新摘要并落库。
+     */
+    private suspend fun maybeSummarize(
+        conversationId: Long,
+        provider: Provider,
+        model: String
+    ) {
+        val conversation = repository.getConversation(conversationId) ?: return
+        val messages = repository.getMessages(conversationId)
+            .filter {
+                it.id > conversation.summarizedUpTo && !it.isError &&
+                    (it.content.isNotBlank() || it.attachments.isNotBlank())
+            }
+        if (messages.size <= KEEP_RECENT_MESSAGES + SUMMARY_BATCH) return
+
+        val older = messages.dropLast(KEEP_RECENT_MESSAGES)
+        if (older.size < SUMMARY_BATCH) return
+
+        val transcript = older.joinToString("\n") { message ->
+            val who = if (message.role == "user") "用户" else "助手"
+            "$who：${message.content.replace('\n', ' ').take(300)}"
+        }.take(6_000)
+        if (transcript.isBlank()) return
+
+        val prompt = buildString {
+            if (conversation.summary.isNotBlank()) {
+                append("已有摘要：\n").append(conversation.summary).append("\n\n")
+            }
+            append("新增的早期对话：\n").append(transcript).append("\n\n")
+            append("把以上内容压缩成一段不超过 500 字的中文摘要。")
+            append("保留：用户身份与偏好、正在做的事、关键结论、约定、未完成事项。只输出摘要正文。")
+        }
+        val params = ChatParams(
+            model = model,
+            messages = listOf(ApiMessage("user", prompt)),
+            systemPrompt = "你是对话摘要器，只输出摘要正文。",
+            temperature = 0.2f,
+            maxTokens = 700
+        )
+        val builder = StringBuilder()
+        runCatching {
+            ChatApi.stream(provider, params).collect { event ->
+                if (event is StreamEvent.Delta) builder.append(event.text)
+            }
+        }
+        val summary = builder.toString().trim()
+        if (summary.isBlank()) return
+
+        repository.updateConversation(
+            conversation.copy(summary = summary, summarizedUpTo = older.last().id)
+        )
     }
 
     // ------------------------------------------------------------ 星云记忆管理
