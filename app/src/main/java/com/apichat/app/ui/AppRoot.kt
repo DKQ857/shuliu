@@ -22,6 +22,7 @@ private enum class AppScreen { Chat, Providers, Settings, Memory }
 @Composable
 fun AppRoot(viewModel: ChatViewModel) {
     var screen by remember { mutableStateOf(AppScreen.Chat) }
+    var memoryFromSettings by remember { mutableStateOf(false) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -69,6 +70,11 @@ fun AppRoot(viewModel: ChatViewModel) {
                         onOpenSettings = {
                             scope.launch { drawerState.close() }
                             screen = AppScreen.Settings
+                        },
+                        onOpenMemory = {
+                            memoryFromSettings = false
+                            scope.launch { drawerState.close() }
+                            screen = AppScreen.Memory
                         }
                     )
                 }
@@ -88,12 +94,15 @@ fun AppRoot(viewModel: ChatViewModel) {
             AppScreen.Settings -> SettingsScreen(
                 viewModel = viewModel,
                 onBack = { screen = AppScreen.Chat },
-                onOpenMemory = { screen = AppScreen.Memory }
+                onOpenMemory = {
+                    memoryFromSettings = true
+                    screen = AppScreen.Memory
+                }
             )
 
             AppScreen.Memory -> MemoryScreen(
                 viewModel = viewModel,
-                onBack = { screen = AppScreen.Settings }
+                onBack = { screen = if (memoryFromSettings) AppScreen.Settings else AppScreen.Chat }
             )
         }
 
