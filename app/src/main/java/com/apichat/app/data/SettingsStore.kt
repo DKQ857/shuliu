@@ -1,0 +1,78 @@
+﻿package com.apichat.app.data
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** 简单的本地设置存储 */
+class SettingsStore(context: Context) {
+
+    private val prefs = context.getSharedPreferences("apichat_settings", Context.MODE_PRIVATE)
+
+    var themeMode by mutableStateOf(prefs.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM)
+        private set
+    var temperature by mutableStateOf(prefs.getFloat(KEY_TEMPERATURE, 0.7f))
+        private set
+    var maxTokens by mutableStateOf(prefs.getInt(KEY_MAX_TOKENS, 2048))
+        private set
+    var systemPrompt by mutableStateOf(prefs.getString(KEY_SYSTEM_PROMPT, "") ?: "")
+        private set
+
+    var defaultProviderId by mutableStateOf(
+        prefs.getLong(KEY_DEFAULT_PROVIDER, -1L).takeIf { it > 0 }
+    )
+        private set
+    var defaultModel by mutableStateOf(prefs.getString(KEY_DEFAULT_MODEL, "") ?: "")
+        private set
+
+    val isSeeded: Boolean
+        get() = prefs.getBoolean(KEY_SEEDED, false)
+
+    fun markSeeded() {
+        prefs.edit().putBoolean(KEY_SEEDED, true).apply()
+    }
+
+    fun updateThemeMode(value: String) {
+        themeMode = value
+        prefs.edit().putString(KEY_THEME, value).apply()
+    }
+
+    fun updateTemperature(value: Float) {
+        temperature = value
+        prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
+    }
+
+    fun updateMaxTokens(value: Int) {
+        maxTokens = value
+        prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
+    }
+
+    fun updateSystemPrompt(value: String) {
+        systemPrompt = value
+        prefs.edit().putString(KEY_SYSTEM_PROMPT, value).apply()
+    }
+
+    fun setDefaultModel(providerId: Long?, model: String) {
+        defaultProviderId = providerId
+        defaultModel = model
+        prefs.edit()
+            .putLong(KEY_DEFAULT_PROVIDER, providerId ?: -1L)
+            .putString(KEY_DEFAULT_MODEL, model)
+            .apply()
+    }
+
+    companion object {
+        const val THEME_SYSTEM = "system"
+        const val THEME_LIGHT = "light"
+        const val THEME_DARK = "dark"
+
+        private const val KEY_THEME = "theme_mode"
+        private const val KEY_TEMPERATURE = "temperature"
+        private const val KEY_MAX_TOKENS = "max_tokens"
+        private const val KEY_SYSTEM_PROMPT = "system_prompt"
+        private const val KEY_DEFAULT_PROVIDER = "default_provider"
+        private const val KEY_DEFAULT_MODEL = "default_model"
+        private const val KEY_SEEDED = "seeded"
+    }
+}

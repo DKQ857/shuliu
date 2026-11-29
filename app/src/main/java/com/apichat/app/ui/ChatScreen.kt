@@ -1,0 +1,963 @@
+package com.apichat.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apichat.app.data.Conversation
+import com.apichat.app.data.Message
+import com.apichat.app.data.Provider
+
+private val SUGGESTIONS = listOf(
+    "帮我写一封简洁的请假邮件",
+    "用一句话解释量子纠缠",
+    "给我三个周末放松的建议",
+    "把这段代码改写得更易读"
+)
+
+private val VIDEO_SUGGESTIONS = listOf(
+    "一只橘猫在窗台上看雨，电影感慢镜头",
+    "无人机穿过云层俯瞰雪山日出",
+    "水墨风格，一叶小舟缓缓划过江面",
+    "霓虹灯下的赛博朋克街道，镜头缓慢推进"
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    onOpenDrawer: () -> Unit,
+    onOpenProviders: () -> Unit = {}
+) {
+    val currentConversation by viewModel.currentConversation.collectAsStateWithLifecycle()
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val input by viewModel.input.collectAsStateWithLifecycle()
+    val isStreaming by viewModel.isStreaming.collectAsStateWithLifecycle()
+    val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
+    val streamingReasoning by viewModel.streamingReasoning.collectAsStateWithLifecycle()
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showModelSheet by remember { mutableStateOf(false) }
+
+    val activeModel = remember(currentConversation, providers, viewModel.settings.defaultProviderId, viewModel.settings.defaultModel) {
+        viewModel.activeModel(currentConversation)
+    }
+    val isVideoModel = activeModel?.first?.isVideo == true
+    val showWelcome = messages.isEmpty() && streamingText.isEmpty() && streamingReasoning.isEmpty()
+
+    LaunchedEffect(Unit) {
+        viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
+    }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding(),
+        containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            ChatTopBar(
+                title = currentConversation?.title ?: "新对话",
+                active = activeModel,
+                onOpenDrawer = onOpenDrawer,
+                onNewConversation = viewModel::newConversation,
+                onModelClick = {
+                    if (providers.isEmpty()) {
+                        onOpenProviders()
+                    } else {
+                        showModelSheet = true
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            ChatInputBar(
+                input = input,
+                isStreaming = isStreaming,
+                isVideoModel = isVideoModel,
+                onInputChange = viewModel::updateInput,
+                onSend = viewModel::send,
+                onStop = viewModel::stopGeneration
+            )
+        }
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+        ) {
+            if (showWelcome) {
+                WelcomeContent(
+                    active = activeModel,
+                    isVideoModel = isVideoModel,
+                    onSuggestionClick = { suggestion ->
+                        viewModel.updateInput(suggestion)
+                        viewModel.send()
+                    }
+                )
+            } else {
+                MessageList(
+                    messages = messages,
+                    streamingText = streamingText,
+                    streamingReasoning = streamingReasoning,
+                    isStreaming = isStreaming,
+                    suppressStreaming = isVideoModel,
+                    onRegenerate = viewModel::regenerate
+                )
+            }
+        }
+    }
+
+    if (showModelSheet) {
+        ModelPickerSheet(
+            providers = providers,
+            activeProviderId = activeModel?.first?.id,
+            activeModel = activeModel?.second,
+            onSelect = { providerId, model ->
+                viewModel.selectModel(providerId, model)
+                showModelSheet = false
+            },
+            onManageProviders = {
+                showModelSheet = false
+                onOpenProviders()
+            },
+            onDismiss = { showModelSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun ChatTopBar(
+    title: String,
+    active: Pair<Provider, String>?,
+    onOpenDrawer: () -> Unit,
+    onNewConversation: () -> Unit,
+    onModelClick: () -> Unit
+) {
+    Surface(color = Color.Transparent) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(58.dp)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onOpenDrawer) {
+                Icon(
+                    imageVector = Icons.Outlined.Menu,
+                    contentDescription = "对话列表",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Surface(
+                    onClick = onModelClick,
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = active?.let { "${it.first.name} · ${it.second}" } ?: "选择模型",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            IconButton(onClick = onNewConversation) {
+                Icon(
+                    imageVector = Icons.Outlined.AddComment,
+                    contentDescription = "新建对话",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WelcomeContent(
+    active: Pair<Provider, String>?,
+    isVideoModel: Boolean,
+    onSuggestionClick: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(Modifier.height(8.dp))
+        WelcomeLogo(size = 200.dp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (isVideoModel) "描述一下你想生成的视频" else "有什么可以帮你的？",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = active?.let { "当前模型 ${it.first.name} · ${it.second}" } ?: "请先在供应商管理中配置 API",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(32.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            (if (isVideoModel) VIDEO_SUGGESTIONS else SUGGESTIONS).chunked(2).forEach { rowItems ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    rowItems.forEach { suggestion ->
+                        SuggestionCard(
+                            text = suggestion,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(96.dp),
+                            onClick = { onSuggestionClick(suggestion) }
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun SuggestionCard(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant
+        )
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(14.dp)
+        )
+    }
+}
+
+@Composable
+private fun MessageList(
+    messages: List<Message>,
+    streamingText: String,
+    streamingReasoning: String,
+    isStreaming: Boolean,
+    suppressStreaming: Boolean,
+    onRegenerate: () -> Unit
+) {
+    val listState = rememberLazyListState()
+    val showStreaming = !suppressStreaming &&
+        (isStreaming || streamingText.isNotEmpty() || streamingReasoning.isNotEmpty())
+
+    LaunchedEffect(messages.size, streamingText.length, streamingReasoning.length) {
+        if (messages.isEmpty() && !showStreaming) return@LaunchedEffect
+        val total = listState.layoutInfo.totalItemsCount
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (total == 0 || lastVisible >= total - 3) {
+            listState.scrollToItem(Int.MAX_VALUE)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        items(messages, key = { it.id }) { message ->
+            MessageItem(
+                message = message,
+                isLastAssistant = message.role == "assistant" &&
+                    message.id == messages.lastOrNull { it.role == "assistant" }?.id,
+                onRegenerate = onRegenerate
+            )
+        }
+        if (showStreaming) {
+            item(key = "streaming") {
+                StreamingMessage(
+                    text = streamingText,
+                    reasoning = streamingReasoning
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageItem(
+    message: Message,
+    isLastAssistant: Boolean,
+    onRegenerate: () -> Unit
+) {
+    val context = LocalContext.current
+
+    if (message.role == "user") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
+                modifier = Modifier.widthIn(max = 300.dp)
+            ) {
+                Text(
+                    text = message.content,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        }
+        return
+    }
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+        AssistantAvatar(size = 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            if (message.reasoning.isNotBlank()) {
+                ReasoningBlock(text = message.reasoning, streaming = false)
+                Spacer(Modifier.height(8.dp))
+            }
+            when {
+                message.isError -> ErrorBubble(message.content)
+                message.mediaStatus == Message.MEDIA_QUEUED ||
+                    message.mediaStatus == Message.MEDIA_RUNNING -> {
+                    VideoPending(status = message.mediaStatus, text = message.content)
+                }
+                message.videoUrl.isNotBlank() -> {
+                    VideoPlayer(url = message.videoUrl)
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ActionButton(
+                            icon = Icons.Outlined.ContentCopy,
+                            label = "复制链接",
+                            onClick = { copyToClipboard(context, message.videoUrl) }
+                        )
+                        ActionButton(
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            label = "浏览器打开",
+                            onClick = { openInBrowser(context, message.videoUrl) }
+                        )
+                        if (isLastAssistant) {
+                            ActionButton(
+                                icon = Icons.Outlined.Refresh,
+                                label = "重新生成",
+                                onClick = onRegenerate
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    MarkdownText(text = message.content)
+                    MessageActions(
+                        content = message.content,
+                        showRegenerate = isLastAssistant,
+                        onRegenerate = onRegenerate,
+                        onCopy = { copyToClipboard(context, message.content) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPending(status: String, text: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = if (status == Message.MEDIA_QUEUED) "排队中" else "视频生成中",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = text.ifBlank { "请稍候…" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPlayer(url: String) {
+    val videoView = remember(url) { mutableStateOf<VideoView?>(null) }
+    var started by remember(url) { mutableStateOf(false) }
+
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black)
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val controller = MediaController(ctx)
+                        controller.setAnchorView(this)
+                        setMediaController(controller)
+                        setVideoURI(Uri.parse(url))
+                        setOnPreparedListener { it.isLooping = false }
+                        videoView.value = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    if (view.tag != url) {
+                        view.tag = url
+                        view.setVideoURI(Uri.parse(url))
+                    }
+                }
+            )
+            if (!started) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable {
+                            started = true
+                            videoView.value?.start()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.45f)) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = "播放",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .size(36.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "由 AI 生成 · 视频链接 24 小时内有效",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    DisposableEffect(url) {
+        onDispose { videoView.value?.stopPlayback() }
+    }
+}
+
+private fun openInBrowser(context: android.content.Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
+
+@Composable
+private fun StreamingMessage(text: String, reasoning: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        AssistantAvatar(size = 30.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            if (reasoning.isNotBlank()) {
+                ReasoningBlock(text = reasoning, streaming = true)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (text.isBlank()) {
+                TypingIndicator()
+            } else {
+                MarkdownText(text = text)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorBubble(message: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Icon(
+                imageVector = Icons.Outlined.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageActions(
+    content: String,
+    showRegenerate: Boolean,
+    onRegenerate: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Row(
+        modifier = Modifier.padding(top = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (content.isNotBlank()) {
+            ActionButton(icon = Icons.Outlined.ContentCopy, label = "复制", onClick = onCopy)
+        }
+        if (showRegenerate) {
+            ActionButton(icon = Icons.Outlined.Refresh, label = "重新生成", onClick = onRegenerate)
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ReasoningBlock(text: String, streaming: Boolean) {
+    var expanded by remember { mutableStateOf(streaming) }
+    LaunchedEffect(streaming) {
+        if (streaming) expanded = true
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (streaming) "正在思考…" else "思考过程",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TypingIndicator() {
+    val transition = rememberInfiniteTransition(label = "typing")
+    Row(
+        modifier = Modifier.padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.2f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 600, delayMillis = index * 160),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "dot$index"
+            )
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatInputBar(
+    input: String,
+    isStreaming: Boolean,
+    isVideoModel: Boolean,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit
+) {
+    Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .navigationBarsPadding(),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = onInputChange,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        maxLines = 6,
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (input.isEmpty()) {
+                                    Text(
+                                        text = if (isVideoModel) "描述你想生成的视频…" else "发消息或输入问题…",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                FilledIconButton(
+                    onClick = { if (isStreaming) onStop() else onSend() },
+                    enabled = isStreaming || input.isNotBlank(),
+                    modifier = Modifier.size(44.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Icon(
+                        imageVector = if (isStreaming) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
+                        contentDescription = if (isStreaming) "停止生成" else "发送",
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelPickerSheet(
+    providers: List<Provider>,
+    activeProviderId: Long?,
+    activeModel: String?,
+    onSelect: (Long, String) -> Unit,
+    onManageProviders: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Text(
+                text = "选择模型",
+                style = MaterialTheme.typography.titleLarge
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "点击模型即可切换当前对话使用的模型",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+
+            if (providers.isEmpty()) {
+                Text(
+                    text = "还没有配置任何供应商，请先添加。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                providers.forEach { provider ->
+                    Text(
+                        text = provider.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                    )
+                    val models = provider.modelList
+                    if (models.isEmpty()) {
+                        Text(
+                            text = "未设置模型",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
+                        )
+                    }
+                    models.forEach { model ->
+                        val selected = provider.id == activeProviderId && model == activeModel
+                        ModelRow(
+                            model = model,
+                            selected = selected,
+                            onClick = { onSelect(provider.id, model) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            TextButton(
+                onClick = onManageProviders,
+                modifier = Modifier.padding(top = 4.dp)
+            ) {
+                Text("管理供应商")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelRow(
+    model: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        } else {
+            Color.Transparent
+        },
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = model,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}

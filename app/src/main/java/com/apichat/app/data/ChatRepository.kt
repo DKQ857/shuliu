@@ -1,0 +1,94 @@
+package com.apichat.app.data
+
+import kotlinx.coroutines.flow.Flow
+
+class ChatRepository(private val dao: ChatDao) {
+
+    val conversations: Flow<List<Conversation>> = dao.observeConversations()
+    val providers: Flow<List<Provider>> = dao.observeProviders()
+
+    fun messages(conversationId: Long): Flow<List<Message>> = dao.observeMessages(conversationId)
+
+    suspend fun createConversation(
+        title: String = "新对话",
+        providerId: Long? = null,
+        model: String? = null
+    ): Conversation {
+        val conversation = Conversation(
+            title = title,
+            providerId = providerId,
+            model = model,
+            createdAt = System.currentTimeMillis(),
+            updatedAt = System.currentTimeMillis()
+        )
+        val id = dao.insertConversation(conversation)
+        return conversation.copy(id = id)
+    }
+
+    suspend fun getConversation(id: Long): Conversation? = dao.getConversation(id)
+
+    suspend fun renameConversation(conversation: Conversation, title: String) {
+        dao.updateConversation(conversation.copy(title = title, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun updateConversation(conversation: Conversation) {
+        dao.updateConversation(conversation.copy(updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun touch(conversationId: Long) {
+        dao.getConversation(conversationId)?.let {
+            dao.updateConversation(it.copy(updatedAt = System.currentTimeMillis()))
+        }
+    }
+
+    suspend fun deleteConversation(id: Long) {
+        dao.deleteMessages(id)
+        dao.deleteConversation(id)
+    }
+
+    suspend fun addMessage(
+        conversationId: Long,
+        role: String,
+        content: String,
+        reasoning: String = "",
+        isError: Boolean = false,
+        videoUrl: String = "",
+        taskId: String = "",
+        mediaStatus: String = Message.MEDIA_NONE
+    ): Message {
+        val message = Message(
+            conversationId = conversationId,
+            role = role,
+            content = content,
+            reasoning = reasoning,
+            isError = isError,
+            videoUrl = videoUrl,
+            taskId = taskId,
+            mediaStatus = mediaStatus,
+            createdAt = System.currentTimeMillis()
+        )
+        val id = dao.insertMessage(message)
+        return message.copy(id = id)
+    }
+
+    suspend fun updateMessage(message: Message) {
+        dao.updateMessage(message)
+    }
+
+    suspend fun deleteMessage(messageId: Long) {
+        dao.deleteMessage(messageId)
+    }
+
+    suspend fun deleteAssistantMessages(conversationId: Long) {
+        dao.deleteAssistantMessages(conversationId)
+    }
+
+    suspend fun getMessages(conversationId: Long): List<Message> =
+        dao.getMessages(conversationId)
+
+    suspend fun addProvider(provider: Provider): Long = dao.insertProvider(provider)
+
+    suspend fun updateProvider(provider: Provider) = dao.updateProvider(provider)
+
+    suspend fun deleteProvider(provider: Provider) = dao.deleteProvider(provider)
+}

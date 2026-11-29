@@ -1,0 +1,19 @@
+# Gradle 与构建产物
+.gradle/
+build/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
+# IDE
+.idea/
+*.iml
+captures/
+
+# 签名文件
+*.jks
+*.keystore
+
+# 本地杂项
+01_高性价比人生指南.html

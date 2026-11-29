@@ -1,0 +1,88 @@
+package com.apichat.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+
+private enum class AppScreen { Chat, Providers, Settings }
+
+@Composable
+fun AppRoot(viewModel: ChatViewModel) {
+    var screen by remember { mutableStateOf(AppScreen.Chat) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val currentId by viewModel.currentId.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = screen != AppScreen.Chat || drawerState.isOpen) {
+        if (drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+        } else {
+            viewModel.stopGeneration()
+            screen = AppScreen.Chat
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AppBackground()
+
+        when (screen) {
+            AppScreen.Chat -> ModalNavigationDrawer(
+                drawerState = drawerState,
+                drawerContent = {
+                    ConversationDrawer(
+                        conversations = conversations,
+                        currentId = currentId,
+                        onNewConversation = {
+                            viewModel.newConversation()
+                            scope.launch { drawerState.close() }
+                        },
+                        onSelect = { id ->
+                            viewModel.selectConversation(id)
+                            scope.launch { drawerState.close() }
+                        },
+                        onDelete = { viewModel.deleteConversation(it) },
+                        onRename = { id, title -> viewModel.renameConversation(id, title) },
+                        onOpenProviders = {
+                            scope.launch { drawerState.close() }
+                            screen = AppScreen.Providers
+                        },
+                        onOpenSettings = {
+                            scope.launch { drawerState.close() }
+                            screen = AppScreen.Settings
+                        }
+                    )
+                }
+            ) {
+                ChatScreen(
+                    viewModel = viewModel,
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    onOpenProviders = { screen = AppScreen.Providers }
+                )
+            }
+
+            AppScreen.Providers -> ProviderScreen(
+                viewModel = viewModel,
+                onBack = { screen = AppScreen.Chat }
+            )
+
+            AppScreen.Settings -> SettingsScreen(
+                viewModel = viewModel,
+                onBack = { screen = AppScreen.Chat }
+            )
+        }
+    }
+}
