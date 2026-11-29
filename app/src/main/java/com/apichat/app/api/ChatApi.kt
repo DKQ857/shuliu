@@ -34,7 +34,8 @@ data class ChatParams(
     val messages: List<ApiMessage>,
     val systemPrompt: String = "",
     val temperature: Float = 0.7f,
-    val maxTokens: Int = 2048
+    val maxTokens: Int = 2048,
+    val reasoningEffort: String = ""
 )
 
 sealed interface StreamEvent {
@@ -54,8 +55,8 @@ object ChatApi {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
+        .writeTimeout(180, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     fun stream(provider: Provider, params: ChatParams): Flow<StreamEvent> =
@@ -73,6 +74,9 @@ object ChatApi {
                 put("stream", true)
                 put("temperature", params.temperature.toDouble())
                 put("max_tokens", params.maxTokens)
+                if (params.reasoningEffort.isNotBlank()) {
+                    put("reasoning_effort", params.reasoningEffort)
+                }
                 put("messages", JSONArray().apply {
                     if (params.systemPrompt.isNotBlank()) {
                         put(JSONObject().put("role", "system").put("content", params.systemPrompt))

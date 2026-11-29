@@ -305,7 +305,8 @@ class ChatViewModel(
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n"),
                     temperature = settings.temperature,
-                    maxTokens = settings.maxTokens
+                    maxTokens = settings.maxTokens,
+                    reasoningEffort = settings.reasoningEffort
                 )
                 ChatApi.stream(provider, params).collect { event ->
                     when (event) {

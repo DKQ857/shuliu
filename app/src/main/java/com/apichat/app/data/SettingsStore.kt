@@ -16,6 +16,8 @@ class SettingsStore(context: Context) {
         private set
     var maxTokens by mutableStateOf(prefs.getInt(KEY_MAX_TOKENS, 2048))
         private set
+    var reasoningEffort by mutableStateOf(prefs.getString(KEY_REASONING_EFFORT, "") ?: "")
+        private set
     var systemPrompt by mutableStateOf(prefs.getString(KEY_SYSTEM_PROMPT, "") ?: "")
         private set
 
@@ -60,6 +62,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putInt(KEY_MAX_TOKENS, value).apply()
     }
 
+    fun updateReasoningEffort(value: String) {
+        reasoningEffort = value
+        prefs.edit().putString(KEY_REASONING_EFFORT, value).apply()
+    }
+
     fun updateSystemPrompt(value: String) {
         systemPrompt = value
         prefs.edit().putString(KEY_SYSTEM_PROMPT, value).apply()
@@ -97,6 +104,7 @@ class SettingsStore(context: Context) {
         private const val KEY_THEME = "theme_mode"
         private const val KEY_TEMPERATURE = "temperature"
         private const val KEY_MAX_TOKENS = "max_tokens"
+        private const val KEY_REASONING_EFFORT = "reasoning_effort"
         private const val KEY_SYSTEM_PROMPT = "system_prompt"
         private const val KEY_DEFAULT_PROVIDER = "default_provider"
         private const val KEY_DEFAULT_MODEL = "default_model"

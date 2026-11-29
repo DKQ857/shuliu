@@ -162,14 +162,27 @@ fun ChatScreen(
         viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
-                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importImage(context, uri) }
-                if (attachment == null) {
-                    snackbarHostState.showSnackbar("图片读取失败，请换一张试试")
-                } else {
-                    viewModel.addPendingAttachment(attachment)
+                val remaining = 4 - viewModel.pendingAttachments.value.count { it.isImage }
+                if (remaining <= 0) {
+                    snackbarHostState.showSnackbar("最多添加 4 张图片")
+                    return@launch
+                }
+                val selected = uris.take(remaining)
+                var failed = 0
+                selected.forEach { uri ->
+                    val attachment = withContext(Dispatchers.IO) { AttachmentStore.importImage(context, uri) }
+                    if (attachment == null) {
+                        failed++
+                    } else {
+                        viewModel.addPendingAttachment(attachment)
+                    }
+                }
+                when {
+                    failed > 0 -> snackbarHostState.showSnackbar("有 $failed 张图片读取失败")
+                    uris.size > selected.size -> snackbarHostState.showSnackbar("最多添加 4 张图片，已保留前 ${selected.size} 张")
                 }
             }
         }
@@ -308,7 +321,7 @@ fun ChatScreen(
                 AttachmentOption(
                     icon = Icons.Outlined.Photo,
                     title = "图片",
-                    subtitle = "从相册选择，最多 4 张",
+                    subtitle = "可一次多选，每条消息最多 4 张",
                     onClick = {
                         showAttachSheet = false
                         imagePicker.launch(

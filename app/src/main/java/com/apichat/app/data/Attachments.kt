@@ -64,11 +64,11 @@ data class Attachment(
 }
 
 /**
- * 附件落盘与读取：图片会压缩到最长边 1280 后保存，文本类文件限制大小。
+ * 附件落盘与读取：图片会压缩到最长边 1024 后保存，文本类文件限制大小。
  */
 object AttachmentStore {
 
-    private const val MAX_IMAGE_EDGE = 1280
+    private const val MAX_IMAGE_EDGE = 1024
     private const val MAX_TEXT_BYTES = 1_000_000L
     private const val MAX_TEXT_CHARS = 12_000
 
@@ -94,7 +94,7 @@ object AttachmentStore {
             val scaled = scaleDown(bitmap)
             val file = File(dir(context), "img_${UUID.randomUUID()}.jpg")
             file.outputStream().use { output ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 86, output)
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, output)
             }
             if (scaled !== bitmap) scaled.recycle()
             bitmap.recycle()

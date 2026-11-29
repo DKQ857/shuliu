@@ -152,6 +152,45 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(16.dp))
+
+                Text(
+                    text = "推理等级",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip(
+                        label = "默认",
+                        selected = settings.reasoningEffort.isEmpty(),
+                        onClick = { settings.updateReasoningEffort("") }
+                    )
+                    ThemeChip(
+                        label = "低",
+                        selected = settings.reasoningEffort == "low",
+                        onClick = { settings.updateReasoningEffort("low") }
+                    )
+                    ThemeChip(
+                        label = "中",
+                        selected = settings.reasoningEffort == "medium",
+                        onClick = { settings.updateReasoningEffort("medium") }
+                    )
+                    ThemeChip(
+                        label = "高",
+                        selected = settings.reasoningEffort == "high",
+                        onClick = { settings.updateReasoningEffort("high") }
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "默认不发送推理参数；仅对支持 reasoning_effort 的 OpenAI 兼容模型生效。若接口提示不支持，请恢复默认。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             SettingsSection(title = "系统提示词") {
@@ -242,7 +281,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "版本 2.6.1",
+                            text = "版本 2.6.2",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
