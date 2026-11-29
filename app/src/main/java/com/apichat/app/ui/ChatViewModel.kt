@@ -1,8 +1,10 @@
 package com.apichat.app.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apichat.app.BuildConfig
 import com.apichat.app.api.ApiImage
 import com.apichat.app.api.ApiMessage
 import com.apichat.app.api.ChatApi
@@ -20,6 +22,8 @@ import com.apichat.app.data.MemoryEngine
 import com.apichat.app.data.Message
 import com.apichat.app.data.Provider
 import com.apichat.app.data.SettingsStore
+import com.apichat.app.data.UpdateChecker
+import com.apichat.app.data.UpdateInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,11 +41,21 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private const val KEEP_RECENT_MESSAGES = 12
 /** 每累计约 12 条（≈6 轮）旧消息做一次模型摘要 */
 private const val SUMMARY_BATCH = 12
 private val IMAGE_HINTS = listOf("图", "照片", "截图", "这张", "那张", "原图", "画面", "图中")
+
+data class UpdateState(
+    val checking: Boolean = false,
+    val info: UpdateInfo? = null,
+    val downloading: Boolean = false,
+    val progress: Float = -1f,
+    val readyFile: File? = null,
+    val error: String? = null
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
@@ -87,6 +101,9 @@ class ChatViewModel(
 
     private val _notice = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val notice = _notice.asSharedFlow()
+
+    private val _updateState = MutableStateFlow(UpdateState())
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private var generationJob: Job? = null
 
@@ -586,6 +603,66 @@ class ChatViewModel(
         repository.updateConversation(
             conversation.copy(summary = summary, summarizedUpTo = older.last().id)
         )
+    }
+
+    // ------------------------------------------------------------ 应用更新
+
+    /** 检查更新；非手动时每天最多检查一次 */
+    fun checkForUpdates(manual: Boolean) {
+        val state = _updateState.value
+        if (state.checking || state.downloading) return
+        if (!manual && System.currentTimeMillis() - settings.lastUpdateCheck < 24 * 60 * 60 * 1000L) {
+            return
+        }
+        viewModelScope.launch {
+            _updateState.value = UpdateState(checking = true)
+            val info = withContext(Dispatchers.IO) {
+                runCatching { UpdateChecker.check() }.getOrNull()
+            }
+            settings.markUpdateChecked()
+
+            _updateState.value = when {
+                info == null -> UpdateState()
+                info.versionCode > BuildConfig.VERSION_CODE -> UpdateState(info = info)
+                else -> UpdateState()
+            }
+            when {
+                info == null && manual -> _notice.tryEmit("检查更新失败，请稍后再试")
+                info != null && info.versionCode <= BuildConfig.VERSION_CODE && manual ->
+                    _notice.tryEmit("已是最新版本")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateState.value = UpdateState()
+    }
+
+    fun downloadUpdate(context: Context) {
+        val info = _updateState.value.info ?: return
+        if (_updateState.value.downloading) return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _updateState.value = UpdateState(info = info, downloading = true)
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val target = File(appContext.cacheDir, "Shuliu-${info.versionName}.apk")
+                    if (target.exists()) target.delete()
+                    UpdateChecker.download(info.url, target) { read, total ->
+                        if (total > 0) {
+                            _updateState.value = _updateState.value.copy(
+                                progress = read.toFloat() / total
+                            )
+                        }
+                    }
+                }.getOrNull()
+            }
+            _updateState.value = if (file != null) {
+                UpdateState(info = info, progress = 1f, readyFile = file)
+            } else {
+                UpdateState(info = info, error = "下载失败，可点下方按钮用浏览器打开")
+            }
+        }
     }
 
     // ------------------------------------------------------------ 星云记忆管理

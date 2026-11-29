@@ -7,6 +7,7 @@ import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,11 @@ fun AppRoot(viewModel: ChatViewModel) {
             viewModel.stopGeneration()
             screen = AppScreen.Chat
         }
+    }
+
+    // 每天最多静默检查一次更新
+    LaunchedEffect(Unit) {
+        viewModel.checkForUpdates(manual = false)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -90,5 +96,7 @@ fun AppRoot(viewModel: ChatViewModel) {
                 onBack = { screen = AppScreen.Settings }
             )
         }
+
+        UpdateDialog(viewModel)
     }
 }

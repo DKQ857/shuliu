@@ -27,6 +27,10 @@ class SettingsStore(context: Context) {
     var memoryAutoWrite by mutableStateOf(prefs.getBoolean(KEY_MEMORY_AUTO, true))
         private set
 
+    /** 上次检查更新的时间（毫秒），用于每天最多自动检查一次 */
+    var lastUpdateCheck by mutableStateOf(prefs.getLong(KEY_UPDATE_CHECK, 0L))
+        private set
+
     var defaultProviderId by mutableStateOf(
         prefs.getLong(KEY_DEFAULT_PROVIDER, -1L).takeIf { it > 0 }
     )
@@ -71,6 +75,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_MEMORY_AUTO, value).apply()
     }
 
+    fun markUpdateChecked(time: Long = System.currentTimeMillis()) {
+        lastUpdateCheck = time
+        prefs.edit().putLong(KEY_UPDATE_CHECK, time).apply()
+    }
+
     fun setDefaultModel(providerId: Long?, model: String) {
         defaultProviderId = providerId
         defaultModel = model
@@ -94,5 +103,6 @@ class SettingsStore(context: Context) {
         private const val KEY_SEEDED = "seeded"
         private const val KEY_MEMORY_ENABLED = "memory_enabled"
         private const val KEY_MEMORY_AUTO = "memory_auto_write"
+        private const val KEY_UPDATE_CHECK = "last_update_check"
     }
 }
