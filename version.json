@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "2.5.0",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.5.0/Shuliu-v2.5.0.apk",
+  "versionCode": 18,
+  "versionName": "2.6.1",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.1/Shuliu-v2.6.1.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增应用内更新：发现新版本后可应用内直接下载并安装。"
+  "notes": "会话抽屉新增「星云记忆」入口，位于新建对话与最近对话之间，可直达长期记忆与 3D 星图。"
 }
