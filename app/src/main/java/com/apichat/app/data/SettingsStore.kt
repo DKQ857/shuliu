@@ -19,6 +19,14 @@ class SettingsStore(context: Context) {
     var systemPrompt by mutableStateOf(prefs.getString(KEY_SYSTEM_PROMPT, "") ?: "")
         private set
 
+    /** 星云记忆总开关 */
+    var memoryEnabled by mutableStateOf(prefs.getBoolean(KEY_MEMORY_ENABLED, true))
+        private set
+
+    /** 每轮对话后自动提炼记忆 */
+    var memoryAutoWrite by mutableStateOf(prefs.getBoolean(KEY_MEMORY_AUTO, true))
+        private set
+
     var defaultProviderId by mutableStateOf(
         prefs.getLong(KEY_DEFAULT_PROVIDER, -1L).takeIf { it > 0 }
     )
@@ -53,6 +61,16 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_SYSTEM_PROMPT, value).apply()
     }
 
+    fun updateMemoryEnabled(value: Boolean) {
+        memoryEnabled = value
+        prefs.edit().putBoolean(KEY_MEMORY_ENABLED, value).apply()
+    }
+
+    fun updateMemoryAutoWrite(value: Boolean) {
+        memoryAutoWrite = value
+        prefs.edit().putBoolean(KEY_MEMORY_AUTO, value).apply()
+    }
+
     fun setDefaultModel(providerId: Long?, model: String) {
         defaultProviderId = providerId
         defaultModel = model
@@ -74,5 +92,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DEFAULT_PROVIDER = "default_provider"
         private const val KEY_DEFAULT_MODEL = "default_model"
         private const val KEY_SEEDED = "seeded"
+        private const val KEY_MEMORY_ENABLED = "memory_enabled"
+        private const val KEY_MEMORY_AUTO = "memory_auto_write"
     }
 }

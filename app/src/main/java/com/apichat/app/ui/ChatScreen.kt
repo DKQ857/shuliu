@@ -1,9 +1,15 @@
 package com.apichat.app.ui
 
+import android.app.Activity
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.speech.RecognizerIntent
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,6 +41,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,15 +49,21 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,23 +86,35 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apichat.app.data.Attachment
+import com.apichat.app.data.AttachmentStore
 import com.apichat.app.data.Conversation
 import com.apichat.app.data.Message
 import com.apichat.app.data.Provider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val SUGGESTIONS = listOf(
     "帮我写一封简洁的请假邮件",
@@ -118,9 +144,13 @@ fun ChatScreen(
     val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
     val streamingReasoning by viewModel.streamingReasoning.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val attachments by viewModel.pendingAttachments.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showModelSheet by remember { mutableStateOf(false) }
+    var showAttachSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val activeModel = remember(currentConversation, providers, viewModel.settings.defaultProviderId, viewModel.settings.defaultModel) {
         viewModel.activeModel(currentConversation)
@@ -130,6 +160,50 @@ fun ChatScreen(
 
     LaunchedEffect(Unit) {
         viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importImage(context, uri) }
+                if (attachment == null) {
+                    snackbarHostState.showSnackbar("图片读取失败，请换一张试试")
+                } else {
+                    viewModel.addPendingAttachment(attachment)
+                }
+            }
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importFile(context, uri) }
+                if (attachment == null) {
+                    snackbarHostState.showSnackbar("仅支持文本类文件，且大小不超过 1 MB")
+                } else {
+                    viewModel.addPendingAttachment(attachment)
+                }
+            }
+        }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!text.isNullOrBlank()) viewModel.appendInput(text)
+        }
+    }
+
+    val startVoiceInput: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "请说出想要输入的内容")
+        }
+        runCatching { speechLauncher.launch(intent) }.onFailure {
+            scope.launch { snackbarHostState.showSnackbar("当前设备没有可用的语音识别服务") }
+        }
     }
 
     Scaffold(
@@ -158,9 +232,13 @@ fun ChatScreen(
                 input = input,
                 isStreaming = isStreaming,
                 isVideoModel = isVideoModel,
+                attachments = attachments,
                 onInputChange = viewModel::updateInput,
                 onSend = viewModel::send,
-                onStop = viewModel::stopGeneration
+                onStop = viewModel::stopGeneration,
+                onAttach = { showAttachSheet = true },
+                onVoice = startVoiceInput,
+                onRemoveAttachment = viewModel::removePendingAttachment
             )
         }
     ) { padding ->
@@ -206,6 +284,96 @@ fun ChatScreen(
             },
             onDismiss = { showModelSheet = false }
         )
+    }
+
+    if (showAttachSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAttachSheet = false },
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp)
+            ) {
+                Text("添加附件", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "图片会压缩后发送给支持视觉的模型；文件支持常见文本格式",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                AttachmentOption(
+                    icon = Icons.Outlined.Photo,
+                    title = "图片",
+                    subtitle = "从相册选择，最多 4 张",
+                    onClick = {
+                        showAttachSheet = false
+                        imagePicker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                )
+                AttachmentOption(
+                    icon = Icons.Outlined.Description,
+                    title = "文件",
+                    subtitle = "文本、代码、Markdown、CSV 等，最大 1 MB",
+                    onClick = {
+                        showAttachSheet = false
+                        filePicker.launch(arrayOf("*/*"))
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentOption(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .padding(9.dp)
+                        .size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
@@ -418,21 +586,72 @@ private fun MessageItem(
     val context = LocalContext.current
 
     if (message.role == "user") {
+        val attachments = remember(message.attachments) { Attachment.decode(message.attachments) }
+        val images = attachments.filter { it.isImage }
+        val files = attachments.filterNot { it.isImage }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primary,
-                shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp),
-                modifier = Modifier.widthIn(max = 300.dp)
+            Column(
+                modifier = Modifier.widthIn(max = 300.dp),
+                horizontalAlignment = Alignment.End
             ) {
-                Text(
-                    text = message.content,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                )
+                images.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        row.forEach { attachment ->
+                            AttachmentThumbnail(
+                                attachment = attachment,
+                                size = if (images.size == 1) 200.dp else 132.dp,
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+                    }
+                }
+                if (message.content.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        shape = RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp)
+                    ) {
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+                files.forEach { attachment ->
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Description,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = attachment.name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
         }
         return
@@ -769,35 +988,77 @@ private fun ChatInputBar(
     input: String,
     isStreaming: Boolean,
     isVideoModel: Boolean,
+    attachments: List<Attachment>,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onAttach: () -> Unit,
+    onVoice: () -> Unit,
+    onRemoveAttachment: (String) -> Unit
 ) {
+    val hasContent = input.isNotBlank() || attachments.isNotEmpty()
+
     Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f)) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
+            if (attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    attachments.forEach { attachment ->
+                        AttachmentPreview(
+                            attachment = attachment,
+                            onRemove = { onRemoveAttachment(attachment.path) }
+                        )
+                    }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                    .navigationBarsPadding(),
-                verticalAlignment = Alignment.Bottom
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .navigationBarsPadding()
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(24.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier.padding(6.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
+                    if (!isVideoModel) {
+                        Surface(
+                            onClick = onAttach,
+                            enabled = !isStreaming,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "添加附件",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+
                     BasicTextField(
                         value = input,
                         onValueChange = onInputChange,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .weight(1f)
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
@@ -807,35 +1068,164 @@ private fun ChatInputBar(
                             Box {
                                 if (input.isEmpty()) {
                                     Text(
-                                        text = if (isVideoModel) "描述你想生成的视频…" else "发消息或输入问题…",
+                                        text = when {
+                                            isVideoModel -> "描述你想生成的视频…"
+                                            attachments.isNotEmpty() -> "补充说明（可不填）…"
+                                            else -> "发消息或输入问题…"
+                                        },
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 innerTextField()
                             }
                         }
                     )
+
+                    Spacer(Modifier.width(6.dp))
+
+                    when {
+                        isStreaming -> FilledIconButton(
+                            onClick = onStop,
+                            modifier = Modifier.size(40.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Stop,
+                                contentDescription = "停止生成",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        hasContent -> FilledIconButton(
+                            onClick = onSend,
+                            modifier = Modifier.size(40.dp),
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ArrowUpward,
+                                contentDescription = "发送",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        else -> Surface(
+                            onClick = onVoice,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = "语音输入",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                FilledIconButton(
-                    onClick = { if (isStreaming) onStop() else onSend() },
-                    enabled = isStreaming || input.isNotBlank(),
-                    modifier = Modifier.size(44.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttachmentPreview(attachment: Attachment, onRemove: () -> Unit) {
+    Box {
+        if (attachment.isImage) {
+            AttachmentThumbnail(
+                attachment = attachment,
+                size = 56.dp,
+                shape = RoundedCornerShape(10.dp)
+            )
+        } else {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(56.dp)
+                        .widthIn(max = 168.dp)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = if (isStreaming) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
-                        contentDescription = if (isStreaming) "停止生成" else "发送",
-                        modifier = Modifier.size(22.dp)
+                        imageVector = Icons.Outlined.Description,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = attachment.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 5.dp, y = (-5).dp)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = "移除附件",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentThumbnail(attachment: Attachment, size: Dp, shape: Shape) {
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.path) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(attachment.path) }.getOrNull()
+        }
+    }
+    val image = bitmap
+    if (image != null) {
+        androidx.compose.foundation.Image(
+            bitmap = image.asImageBitmap(),
+            contentDescription = attachment.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Photo,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

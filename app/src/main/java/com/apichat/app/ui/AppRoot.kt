@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
-private enum class AppScreen { Chat, Providers, Settings }
+private enum class AppScreen { Chat, Providers, Settings, Memory }
 
 @Composable
 fun AppRoot(viewModel: ChatViewModel) {
@@ -81,7 +81,13 @@ fun AppRoot(viewModel: ChatViewModel) {
 
             AppScreen.Settings -> SettingsScreen(
                 viewModel = viewModel,
-                onBack = { screen = AppScreen.Chat }
+                onBack = { screen = AppScreen.Chat },
+                onOpenMemory = { screen = AppScreen.Memory }
+            )
+
+            AppScreen.Memory -> MemoryScreen(
+                viewModel = viewModel,
+                onBack = { screen = AppScreen.Settings }
             )
         }
     }

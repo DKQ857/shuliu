@@ -3,6 +3,7 @@ package com.apichat.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.apichat.app.api.ApiImage
 import com.apichat.app.api.ApiMessage
 import com.apichat.app.api.ChatApi
 import com.apichat.app.api.ChatParams
@@ -10,12 +11,17 @@ import com.apichat.app.api.StreamEvent
 import com.apichat.app.api.VideoApi
 import com.apichat.app.api.VideoEvent
 import com.apichat.app.api.VideoRequest
+import com.apichat.app.data.Attachment
+import com.apichat.app.data.AttachmentStore
 import com.apichat.app.data.ChatRepository
 import com.apichat.app.data.Conversation
+import com.apichat.app.data.Memory
+import com.apichat.app.data.MemoryEngine
 import com.apichat.app.data.Message
 import com.apichat.app.data.Provider
 import com.apichat.app.data.SettingsStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -32,6 +38,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val KEEP_RECENT_MESSAGES = 12
+private val IMAGE_HINTS = listOf("图", "照片", "截图", "这张", "那张", "原图", "画面", "图中")
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatViewModel(
     private val repository: ChatRepository,
@@ -42,6 +51,9 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val providers: StateFlow<List<Provider>> = repository.providers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val memories: StateFlow<List<Memory>> = repository.memories
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _currentId = MutableStateFlow<Long?>(null)
@@ -58,6 +70,9 @@ class ChatViewModel(
 
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
+
+    private val _pendingAttachments = MutableStateFlow<List<Attachment>>(emptyList())
+    val pendingAttachments: StateFlow<List<Attachment>> = _pendingAttachments.asStateFlow()
 
     private val _isStreaming = MutableStateFlow(false)
     val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
@@ -79,16 +94,41 @@ class ChatViewModel(
         _input.value = value
     }
 
+    fun appendInput(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        _input.value = if (_input.value.isBlank()) clean else _input.value.trimEnd() + " " + clean
+    }
+
+    fun addPendingAttachment(attachment: Attachment) {
+        val current = _pendingAttachments.value
+        if (current.size >= 6) {
+            _notice.tryEmit("最多添加 6 个附件")
+            return
+        }
+        if (attachment.isImage && current.count { it.isImage } >= 4) {
+            _notice.tryEmit("最多添加 4 张图片")
+            return
+        }
+        _pendingAttachments.value = current + attachment
+    }
+
+    fun removePendingAttachment(path: String) {
+        _pendingAttachments.value = _pendingAttachments.value.filterNot { it.path == path }
+    }
+
     fun newConversation() {
         stopGeneration()
         _currentId.value = null
         _input.value = ""
+        _pendingAttachments.value = emptyList()
     }
 
     fun selectConversation(id: Long) {
         if (_currentId.value == id) return
         stopGeneration()
         _currentId.value = id
+        _pendingAttachments.value = emptyList()
     }
 
     fun deleteConversation(id: Long) {
@@ -116,11 +156,25 @@ class ChatViewModel(
 
     fun send() {
         val text = _input.value.trim()
-        if (text.isEmpty() || _isStreaming.value) return
+        val attachments = _pendingAttachments.value
+        if ((text.isEmpty() && attachments.isEmpty()) || _isStreaming.value) return
+
+        if (attachments.isNotEmpty() && activeModel(currentConversation.value)?.first?.isVideo == true) {
+            _notice.tryEmit("视频模型暂不支持附件，请先切换模型")
+            return
+        }
+
         _input.value = ""
+        _pendingAttachments.value = emptyList()
         viewModelScope.launch {
-            val conversation = ensureConversation(text)
-            repository.addMessage(conversation.id, "user", text)
+            val title = text.ifBlank { attachments.firstOrNull()?.name.orEmpty() }
+            val conversation = ensureConversation(title)
+            repository.addMessage(
+                conversationId = conversation.id,
+                role = "user",
+                content = text,
+                attachments = Attachment.encode(attachments)
+            )
             startGeneration(conversation.id)
         }
     }
@@ -189,13 +243,41 @@ class ChatViewModel(
             var cancelled = false
 
             try {
-                val history = repository.getMessages(conversationId)
-                    .filter { !it.isError && it.content.isNotBlank() }
-                    .map { ApiMessage(it.role, it.content) }
+                val allMessages = withContext(Dispatchers.IO) {
+                    repository.getMessages(conversationId)
+                        .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
+                }
+                val history = withContext(Dispatchers.IO) { buildHistory(allMessages) }
+
+                val latestUserText = allMessages.lastOrNull { it.role == "user" }?.content.orEmpty()
+                val recalled = if (settings.memoryEnabled && latestUserText.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        MemoryEngine.recall(repository.getMemories(), latestUserText)
+                    }
+                } else {
+                    emptyList()
+                }
+                val memoryBlock = MemoryEngine.contextBlock(recalled.map { it.memory })
+                if (recalled.isNotEmpty()) {
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val now = System.currentTimeMillis()
+                        recalled.forEach { scored ->
+                            repository.updateMemory(
+                                scored.memory.copy(
+                                    recallCount = scored.memory.recallCount + 1,
+                                    lastRecalledAt = now
+                                )
+                            )
+                        }
+                    }
+                }
+
                 val params = ChatParams(
                     model = model,
                     messages = history,
-                    systemPrompt = settings.systemPrompt,
+                    systemPrompt = listOf(settings.systemPrompt, memoryBlock)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n\n"),
                     temperature = settings.temperature,
                     maxTokens = settings.maxTokens
                 )
@@ -225,6 +307,29 @@ class ChatViewModel(
                     _isStreaming.value = false
                     _streamingText.value = ""
                     _streamingReasoning.value = ""
+
+                    if (!cancelled && failure == null && content.isNotBlank() &&
+                        settings.memoryEnabled && settings.memoryAutoWrite
+                    ) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val userText = repository.getMessages(conversationId)
+                                .lastOrNull { it.role == "user" }
+                                ?.content
+                                .orEmpty()
+                            if (userText.isNotBlank()) {
+                                runCatching {
+                                    writeMemories(provider, model, conversationId, userText, content)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 响应结束后异步生成图片描述，供后续对话注入文字、避免重复发送原图
+            if (!cancelled) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { generateImageDigests(conversationId, provider, model) }
                 }
             }
 
@@ -233,6 +338,241 @@ class ChatViewModel(
             }
         }
     }
+
+    /**
+     * 省 token 的历史构建：
+     * 1. 只保留最近 12 条，更早的消息压成一段摘要；
+     * 2. 只有最新一条用户消息里的图片会真的发送原图；
+     * 3. 旧图片仅在话题与图片相关时注入已生成的文字描述，否则完全不注入。
+     */
+    private fun buildHistory(all: List<Message>): List<ApiMessage> {
+        if (all.isEmpty()) return emptyList()
+
+        val latestUser = all.lastOrNull { it.role == "user" }
+        val wantsImage = latestUser?.content?.let { text ->
+            IMAGE_HINTS.any { text.contains(it) }
+        } == true
+
+        val recent = all.takeLast(KEEP_RECENT_MESSAGES)
+        val older = all.dropLast(KEEP_RECENT_MESSAGES)
+        val result = mutableListOf<ApiMessage>()
+
+        if (older.isNotEmpty()) {
+            val digest = older.joinToString("\n") { message ->
+                val who = if (message.role == "user") "用户" else "助手"
+                "$who：${message.content.replace('\n', ' ').trim().take(120)}"
+            }.take(2_000)
+            if (digest.isNotBlank()) {
+                result += ApiMessage("user", "【早期对话摘要】\n$digest")
+            }
+        }
+
+        recent.forEach { message ->
+            val attachments = Attachment.decode(message.attachments)
+            val parts = mutableListOf<String>()
+            if (message.content.isNotBlank()) parts += message.content
+            val images = mutableListOf<ApiImage>()
+            val isLatestUser = message.role == "user" && message.id == latestUser?.id
+
+            attachments.forEach { attachment ->
+                if (attachment.isImage) {
+                    when {
+                        isLatestUser -> AttachmentStore.readBase64(attachment)?.let {
+                            images += ApiImage(attachment.mime, it)
+                        }
+                        wantsImage -> {
+                            val content = attachment.digest.ifBlank { "（图片内容未记录）" }
+                            parts += "【图片：${attachment.name}】$content"
+                        }
+                        // 与当前话题无关：不注入，节省 token
+                    }
+                } else {
+                    val content = AttachmentStore.readText(attachment)
+                    if (content.isNotBlank()) {
+                        val limit = if (isLatestUser) 12_000 else 800
+                        parts += "【附件：${attachment.name}】\n" + content.take(limit)
+                    }
+                }
+            }
+
+            if (parts.any { it.isNotBlank() } || images.isNotEmpty()) {
+                result += ApiMessage(
+                    role = message.role,
+                    content = parts.filter { it.isNotBlank() }.joinToString("\n\n"),
+                    images = images
+                )
+            }
+        }
+
+        return result
+    }
+
+    /** 为最新一条带图消息生成文字描述并落库，后续对话不再重复发送原图 */
+    private suspend fun generateImageDigests(
+        conversationId: Long,
+        provider: Provider,
+        model: String
+    ) {
+        val message = repository.getMessages(conversationId)
+            .lastOrNull { it.role == "user" && it.attachments.isNotBlank() }
+            ?: return
+        val attachments = Attachment.decode(message.attachments)
+        if (attachments.none { it.isImage && it.digest.isBlank() }) return
+
+        var changed = false
+        val updated = attachments.map { attachment ->
+            if (!attachment.isImage || attachment.digest.isNotBlank()) {
+                attachment
+            } else {
+                val base64 = AttachmentStore.readBase64(attachment) ?: return@map attachment
+                val caption = describeImage(provider, model, attachment, base64)
+                if (caption.isBlank()) {
+                    attachment
+                } else {
+                    changed = true
+                    attachment.copy(digest = caption)
+                }
+            }
+        }
+        if (changed) {
+            repository.updateMessage(message.copy(attachments = Attachment.encode(updated)))
+        }
+    }
+
+    private suspend fun describeImage(
+        provider: Provider,
+        model: String,
+        attachment: Attachment,
+        base64: String
+    ): String {
+        val params = ChatParams(
+            model = model,
+            messages = listOf(
+                ApiMessage(
+                    role = "user",
+                    content = "请用中文客观描述这张图片：主体、场景、画面中的文字（OCR）、主色调。120 字以内，不要评价。",
+                    images = listOf(ApiImage(attachment.mime, base64))
+                )
+            ),
+            systemPrompt = "你是图像理解助手。",
+            temperature = 0.2f,
+            maxTokens = 260
+        )
+        val builder = StringBuilder()
+        return runCatching {
+            ChatApi.stream(provider, params).collect { event ->
+                if (event is StreamEvent.Delta) builder.append(event.text)
+            }
+            builder.toString().trim()
+        }.getOrDefault("")
+    }
+
+    /** 提炼并写入长期记忆，内容重合时合并而不是重复插入 */
+    private suspend fun writeMemories(
+        provider: Provider,
+        model: String,
+        conversationId: Long,
+        userText: String,
+        assistantText: String
+    ) {
+        val drafts = MemoryEngine.extract(provider, model, userText, assistantText)
+        if (drafts.isEmpty()) return
+        val now = System.currentTimeMillis()
+        var existing = repository.getMemories()
+
+        drafts.forEach { draft ->
+            val duplicate = MemoryEngine.findDuplicate(existing, draft)
+            if (duplicate == null) {
+                repository.addMemory(
+                    Memory(
+                        content = draft.content,
+                        tags = draft.tags,
+                        kind = draft.kind,
+                        importance = draft.importance,
+                        conversationId = conversationId,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            } else {
+                val mergedTags = (duplicate.tagList + draft.tags.split(','))
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .take(6)
+                    .joinToString(",")
+                repository.updateMemory(
+                    duplicate.copy(
+                        content = if (draft.content.length > duplicate.content.length) {
+                            draft.content
+                        } else {
+                            duplicate.content
+                        },
+                        tags = mergedTags,
+                        kind = if (duplicate.kind == Memory.KIND_FACT) draft.kind else duplicate.kind,
+                        importance = maxOf(duplicate.importance, draft.importance),
+                        updatedAt = now
+                    )
+                )
+            }
+            existing = repository.getMemories()
+        }
+    }
+
+    // ------------------------------------------------------------ 星云记忆管理
+
+    fun addMemory(content: String, tags: String, kind: String, importance: Int) {
+        val clean = content.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            repository.addMemory(
+                Memory(
+                    content = clean,
+                    tags = cleanTags(tags),
+                    kind = kind,
+                    importance = importance.coerceIn(1, 5),
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    fun updateMemory(memory: Memory, content: String, tags: String, kind: String, importance: Int) {
+        val clean = content.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            repository.updateMemory(
+                memory.copy(
+                    content = clean,
+                    tags = cleanTags(tags),
+                    kind = kind,
+                    importance = importance.coerceIn(1, 5),
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteMemory(memory: Memory) {
+        viewModelScope.launch { repository.deleteMemory(memory.id) }
+    }
+
+    fun toggleMemoryPin(memory: Memory) {
+        viewModelScope.launch {
+            repository.updateMemory(
+                memory.copy(pinned = !memory.pinned, updatedAt = System.currentTimeMillis())
+            )
+        }
+    }
+
+    private fun cleanTags(raw: String): String = raw.split(',', '，')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(6)
+        .joinToString(",")
 
     // ------------------------------------------------------------ 视频生成
 

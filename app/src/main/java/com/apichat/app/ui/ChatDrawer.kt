@@ -181,7 +181,7 @@ fun ConversationDrawer(
                     onClick = onOpenSettings
                 )
                 Text(
-                    text = "枢流 2.0.0",
+                    text = "枢流 2.3.0",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 24.dp, top = 6.dp, bottom = 6.dp)

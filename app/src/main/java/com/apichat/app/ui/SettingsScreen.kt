@@ -22,7 +22,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +40,11 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    viewModel: ChatViewModel,
+    onBack: () -> Unit,
+    onOpenMemory: () -> Unit = {}
+) {
     val settings = viewModel.settings
 
     var temperature by remember { mutableStateOf(settings.temperature) }
@@ -169,6 +175,62 @@ fun SettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 )
             }
 
+            SettingsSection(title = "星云记忆") {
+                Text(
+                    text = "长期记忆保存在本机：对话中自动提炼，发送前按相关度召回注入；旧记忆会随时间沉底但不删除。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "启用记忆",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "关闭后不再召回与写入",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoryEnabled,
+                        onCheckedChange = { settings.updateMemoryEnabled(it) }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "自动提炼",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "每轮回复后提取值得记住的信息",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.memoryAutoWrite,
+                        onCheckedChange = { settings.updateMemoryAutoWrite(it) },
+                        enabled = settings.memoryEnabled
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                TextButton(onClick = onOpenMemory, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("打开星云记忆")
+                }
+            }
+
             SettingsSection(title = "关于") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LogoBadge(size = 42.dp)
@@ -180,7 +242,7 @@ fun SettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "版本 2.0.0",
+                            text = "版本 2.3.0",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

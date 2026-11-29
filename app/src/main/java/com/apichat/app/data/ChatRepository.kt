@@ -6,6 +6,7 @@ class ChatRepository(private val dao: ChatDao) {
 
     val conversations: Flow<List<Conversation>> = dao.observeConversations()
     val providers: Flow<List<Provider>> = dao.observeProviders()
+    val memories: Flow<List<Memory>> = dao.observeMemories()
 
     fun messages(conversationId: Long): Flow<List<Message>> = dao.observeMessages(conversationId)
 
@@ -54,7 +55,8 @@ class ChatRepository(private val dao: ChatDao) {
         isError: Boolean = false,
         videoUrl: String = "",
         taskId: String = "",
-        mediaStatus: String = Message.MEDIA_NONE
+        mediaStatus: String = Message.MEDIA_NONE,
+        attachments: String = ""
     ): Message {
         val message = Message(
             conversationId = conversationId,
@@ -65,6 +67,7 @@ class ChatRepository(private val dao: ChatDao) {
             videoUrl = videoUrl,
             taskId = taskId,
             mediaStatus = mediaStatus,
+            attachments = attachments,
             createdAt = System.currentTimeMillis()
         )
         val id = dao.insertMessage(message)
@@ -91,4 +94,14 @@ class ChatRepository(private val dao: ChatDao) {
     suspend fun updateProvider(provider: Provider) = dao.updateProvider(provider)
 
     suspend fun deleteProvider(provider: Provider) = dao.deleteProvider(provider)
+
+    // ------------------------------------------------------------- 星云记忆
+
+    suspend fun getMemories(): List<Memory> = dao.getMemories()
+
+    suspend fun addMemory(memory: Memory): Long = dao.insertMemory(memory)
+
+    suspend fun updateMemory(memory: Memory) = dao.updateMemory(memory)
+
+    suspend fun deleteMemory(id: Long) = dao.deleteMemory(id)
 }

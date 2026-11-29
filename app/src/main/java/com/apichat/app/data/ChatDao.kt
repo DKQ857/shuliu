@@ -60,4 +60,21 @@ interface ChatDao {
 
     @Delete
     suspend fun deleteProvider(provider: Provider)
+
+    // ------------------------------------------------------------- 星云记忆
+
+    @Query("SELECT * FROM memories ORDER BY pinned DESC, updatedAt DESC")
+    fun observeMemories(): Flow<List<Memory>>
+
+    @Query("SELECT * FROM memories")
+    suspend fun getMemories(): List<Memory>
+
+    @Insert
+    suspend fun insertMemory(memory: Memory): Long
+
+    @Update
+    suspend fun updateMemory(memory: Memory)
+
+    @Query("DELETE FROM memories WHERE id = :id")
+    suspend fun deleteMemory(id: Long)
 }

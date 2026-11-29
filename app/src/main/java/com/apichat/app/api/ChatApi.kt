@@ -21,7 +21,13 @@ import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
-data class ApiMessage(val role: String, val content: String)
+data class ApiImage(val mime: String, val base64: String)
+
+data class ApiMessage(
+    val role: String,
+    val content: String,
+    val images: List<ApiImage> = emptyList()
+)
 
 data class ChatParams(
     val model: String,
@@ -72,7 +78,29 @@ object ChatApi {
                         put(JSONObject().put("role", "system").put("content", params.systemPrompt))
                     }
                     params.messages.forEach { message ->
-                        put(JSONObject().put("role", message.role).put("content", message.content))
+                        val content: Any = if (message.images.isEmpty()) {
+                            message.content
+                        } else {
+                            JSONArray().apply {
+                                if (message.content.isNotBlank()) {
+                                    put(JSONObject().put("type", "text").put("text", message.content))
+                                }
+                                message.images.forEach { image ->
+                                    put(
+                                        JSONObject()
+                                            .put("type", "image_url")
+                                            .put(
+                                                "image_url",
+                                                JSONObject().put(
+                                                    "url",
+                                                    "data:${image.mime};base64,${image.base64}"
+                                                )
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                        put(JSONObject().put("role", message.role).put("content", content))
                     }
                 })
             }
@@ -172,7 +200,29 @@ object ChatApi {
                 if (params.systemPrompt.isNotBlank()) put("system", params.systemPrompt)
                 put("messages", JSONArray().apply {
                     merged.forEach { message ->
-                        put(JSONObject().put("role", message.role).put("content", message.content))
+                        val content: Any = if (message.images.isEmpty()) {
+                            message.content
+                        } else {
+                            JSONArray().apply {
+                                message.images.forEach { image ->
+                                    put(
+                                        JSONObject()
+                                            .put("type", "image")
+                                            .put(
+                                                "source",
+                                                JSONObject()
+                                                    .put("type", "base64")
+                                                    .put("media_type", image.mime)
+                                                    .put("data", image.base64)
+                                            )
+                                    )
+                                }
+                                if (message.content.isNotBlank()) {
+                                    put(JSONObject().put("type", "text").put("text", message.content))
+                                }
+                            }
+                        }
+                        put(JSONObject().put("role", message.role).put("content", content))
                     }
                 })
             }
@@ -234,7 +284,12 @@ object ChatApi {
             if (message.role !in listOf("user", "assistant")) continue
             val last = result.lastOrNull()
             if (last != null && last.role == message.role) {
-                result[result.lastIndex] = last.copy(content = last.content + "\n\n" + message.content)
+                result[result.lastIndex] = last.copy(
+                    content = listOf(last.content, message.content)
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n\n"),
+                    images = last.images + message.images
+                )
             } else {
                 result += message
             }

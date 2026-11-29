@@ -30,6 +30,8 @@ data class Message(
     val videoUrl: String = "",
     val taskId: String = "",
     val mediaStatus: String = MEDIA_NONE,
+    /** 附件 JSON（见 Attachment.encode） */
+    val attachments: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     companion object {
@@ -67,6 +69,43 @@ data class Provider(
         const val PROTOCOL_ANTHROPIC = "anthropic"
         const val PROTOCOL_VOLC_VIDEO = "volc-video"
         const val PROTOCOL_WANX_VIDEO = "wanx-video"
+    }
+}
+
+/** 长期记忆（星云记忆库） */
+@Entity(tableName = "memories")
+data class Memory(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val content: String,
+    val tags: String = "",
+    val kind: String = KIND_FACT,
+    val importance: Int = 3,
+    val sourceWeight: Float = 1f,
+    val conversationId: Long? = null,
+    val pinned: Boolean = false,
+    val recallCount: Int = 0,
+    val lastRecalledAt: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    val tagList: List<String>
+        get() = tags.split(',', '，')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+    companion object {
+        const val KIND_FACT = "fact"
+        const val KIND_PROFILE = "profile"
+        const val KIND_PROMISE = "promise"
+        const val KIND_TACT = "tact"
+
+        fun kindLabel(kind: String): String = when (kind) {
+            KIND_PROFILE -> "画像"
+            KIND_PROMISE -> "约定"
+            KIND_TACT -> "分寸"
+            else -> "事实"
+        }
     }
 }
 
