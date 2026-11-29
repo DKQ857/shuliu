@@ -1,0 +1,70 @@
+# 枢流 · Shuliu
+
+一个轻量的 Android AI 对话客户端：**不是 Agent**，只做「调用 API 聊天」这件事，但供应商、Base URL、API Key 和模型全部由你自己配置。
+
+除流式文本对话外，还支持调用文生视频 API，在聊天里直接生成并播放视频。
+
+![首页截图](docs/screenshot-home.png)
+
+## 功能
+
+- **流式对话**：SSE 逐字输出，推理内容（reasoning）单独展示，支持停止与重新生成
+- **Markdown 渲染**：标题、列表、表格、引用与代码块
+- **自定义供应商**：任意 OpenAI 兼容接口、Anthropic 原生接口
+- **多模型管理**：每个供应商可维护多个模型，聊天页顶部随时切换
+- **文生视频**：火山方舟 Seedance、通义万相，异步任务轮询、进度展示、内嵌播放器
+- **本地存储**：会话与消息保存在本机 Room 数据库，会话抽屉管理
+- **外观**：深/浅色主题、青绿粒子流动态背景、循环动态 Logo
+
+## 支持的接口
+
+| 协议 | 默认 Base URL | 说明 |
+| --- | --- | --- |
+| OpenAI 兼容 | 由供应商决定 | `/chat/completions` 流式 |
+| Anthropic | `https://api.anthropic.com/v1` | `/messages` 流式 |
+| 火山方舟 · 视频 | `https://ark.cn-beijing.volces.com/api/v3` | `contents/generations/tasks` |
+| 通义万相 · 视频 | `https://dashscope.aliyuncs.com/api/v1` | `services/aigc/video-generation/video-synthesis` |
+
+内置 OpenAI、DeepSeek、Kimi、通义千问、智谱 GLM、硅基流动、OpenRouter、Anthropic 以及两种视频服务的快速填充预设，也可以完全手动填写。
+
+> 视频模型需要你的账号已开通对应模型，模型名请填写服务端实际可用的 ID。生成结果的视频链接由服务方提供，通常 24 小时后失效。
+
+## 构建
+
+环境要求：
+
+- JDK 17+（推荐 21）
+- Android SDK 36
+- Gradle 8.13（仓库自带 wrapper）
+
+```bash
+# Linux / macOS
+./gradlew assembleRelease
+
+# Windows
+gradlew.bat assembleRelease
+```
+
+产物位于 `app/build/outputs/apk/release/app-release.apk`。
+
+当前默认使用 debug 签名，正式分发前请在 `app/build.gradle.kts` 中配置自己的签名。
+
+## 项目结构
+
+```
+app/src/main/java/com/apichat/app/
+├── api/          # 聊天与视频接口、SSE 解析
+├── data/         # Room 实体、DAO、仓库、设置存储
+├── ui/           # Compose 界面、主题、背景与动态 Logo
+└── MainActivity.kt
+```
+
+## 隐私
+
+- 所有 API Key 仅保存在本机数据库，不会上传到任何第三方服务器
+- 应用没有自建后端，请求直接发往你配置的接口地址
+- 对话记录只保存在本机
+
+## License
+
+暂未添加开源协议，欢迎通过 Issue 讨论。
