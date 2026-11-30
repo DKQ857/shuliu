@@ -41,7 +41,7 @@ data class ChatParams(
 sealed interface StreamEvent {
     data class Delta(val text: String) : StreamEvent
     data class Reasoning(val text: String) : StreamEvent
-    data class Failed(val message: String) : StreamEvent
+    data class Failed(val message: String, val retryable: Boolean = false) : StreamEvent
     data object Completed : StreamEvent
 }
 
@@ -120,20 +120,23 @@ object ChatApi {
             val call = client.newCall(request)
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e)))
+                    if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e), retryable = true))
                     close()
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     response.use { resp ->
                         if (!resp.isSuccessful) {
-                            trySend(StreamEvent.Failed(httpError(resp.code, resp.body?.string().orEmpty())))
+                            trySend(StreamEvent.Failed(
+                                httpError(resp.code, resp.body?.string().orEmpty()),
+                                retryable = resp.code == 408 || resp.code == 429 || resp.code >= 500
+                            ))
                             close()
                             return
                         }
                         val source = resp.body?.source()
                         if (source == null) {
-                            trySend(StreamEvent.Failed("服务端返回了空响应"))
+                            trySend(StreamEvent.Failed("服务端返回了空响应", retryable = true))
                             close()
                             return
                         }
@@ -148,7 +151,7 @@ object ChatApi {
                             }
                             trySend(StreamEvent.Completed)
                         } catch (e: Exception) {
-                            if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e)))
+                            if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e), retryable = true))
                         } finally {
                             close()
                         }
@@ -167,14 +170,20 @@ object ChatApi {
             }
             val choices = json.optJSONArray("choices") ?: return emptyList()
             if (choices.length() == 0) return emptyList()
-            val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: return emptyList()
+            val choice = choices.optJSONObject(0) ?: return emptyList()
+            val delta = choice.optJSONObject("delta")
             val events = mutableListOf<StreamEvent>()
-            val reasoning = stringOf(delta, "reasoning_content").ifBlank {
-                stringOf(delta, "reasoning")
+            if (delta != null) {
+                val reasoning = stringOf(delta, "reasoning_content").ifBlank {
+                    stringOf(delta, "reasoning")
+                }
+                if (reasoning.isNotEmpty()) events += StreamEvent.Reasoning(reasoning)
+                val content = stringOf(delta, "content")
+                if (content.isNotEmpty()) events += StreamEvent.Delta(content)
             }
-            if (reasoning.isNotEmpty()) events += StreamEvent.Reasoning(reasoning)
-            val content = stringOf(delta, "content")
-            if (content.isNotEmpty()) events += StreamEvent.Delta(content)
+            if (stringOf(choice, "finish_reason") == "length") {
+                events += StreamEvent.Failed("输出额度已用完，回答被截断；请调大最大输出 tokens 或降低推理等级")
+            }
             events
         } catch (_: Exception) {
             emptyList()
@@ -243,20 +252,23 @@ object ChatApi {
             val call = client.newCall(request)
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e)))
+                    if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e), retryable = true))
                     close()
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     response.use { resp ->
                         if (!resp.isSuccessful) {
-                            trySend(StreamEvent.Failed(httpError(resp.code, resp.body?.string().orEmpty())))
+                            trySend(StreamEvent.Failed(
+                                httpError(resp.code, resp.body?.string().orEmpty()),
+                                retryable = resp.code == 408 || resp.code == 429 || resp.code >= 500
+                            ))
                             close()
                             return
                         }
                         val source = resp.body?.source()
                         if (source == null) {
-                            trySend(StreamEvent.Failed("服务端返回了空响应"))
+                            trySend(StreamEvent.Failed("服务端返回了空响应", retryable = true))
                             close()
                             return
                         }
@@ -270,7 +282,7 @@ object ChatApi {
                             }
                             trySend(StreamEvent.Completed)
                         } catch (e: Exception) {
-                            if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e)))
+                            if (!call.isCanceled()) trySend(StreamEvent.Failed(describeNetworkError(e), retryable = true))
                         } finally {
                             close()
                         }
@@ -317,6 +329,14 @@ object ChatApi {
                             if (thinking.isEmpty()) emptyList() else listOf(StreamEvent.Reasoning(thinking))
                         }
                         else -> emptyList()
+                    }
+                }
+                "message_delta" -> {
+                    val delta = json.optJSONObject("delta")
+                    if (delta != null && stringOf(delta, "stop_reason") == "max_tokens") {
+                        listOf(StreamEvent.Failed("输出额度已用完，回答被截断；请调大最大输出 tokens 或降低推理等级"))
+                    } else {
+                        emptyList()
                     }
                 }
                 "error" -> {

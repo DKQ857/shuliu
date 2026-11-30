@@ -308,13 +308,29 @@ class ChatViewModel(
                     maxTokens = settings.maxTokens,
                     reasoningEffort = settings.reasoningEffort
                 )
-                ChatApi.stream(provider, params).collect { event ->
-                    when (event) {
-                        is StreamEvent.Delta -> _streamingText.value += event.text
-                        is StreamEvent.Reasoning -> _streamingReasoning.value += event.text
-                        is StreamEvent.Failed -> failure = event.message
-                        StreamEvent.Completed -> Unit
+                var retried = false
+                while (true) {
+                    var retry = false
+                    ChatApi.stream(provider, params).collect { event ->
+                        when (event) {
+                            is StreamEvent.Delta -> _streamingText.value += event.text
+                            is StreamEvent.Reasoning -> _streamingReasoning.value += event.text
+                            is StreamEvent.Failed -> {
+                                failure = event.message
+                                retry = event.retryable && !retried && _streamingText.value.isBlank()
+                            }
+                            StreamEvent.Completed -> Unit
+                        }
                     }
+                    if (!retry) break
+                    retried = true
+                    failure = null
+                    _streamingText.value = ""
+                    _streamingReasoning.value = ""
+                    _notice.tryEmit("响应中断，正在自动重试…")
+                }
+                if (failure == null && _streamingText.value.isBlank() && _streamingReasoning.value.isNotBlank()) {
+                    failure = "模型只返回了思考过程，可能已用完输出额度；请调大最大输出 tokens 或降低推理等级"
                 }
             } catch (e: CancellationException) {
                 cancelled = true
@@ -325,10 +341,16 @@ class ChatViewModel(
                 withContext(NonCancellable) {
                     val content = _streamingText.value
                     val reasoning = _streamingReasoning.value
-                    if (content.isNotBlank() || reasoning.isNotBlank()) {
-                        repository.addMessage(conversationId, "assistant", content, reasoning)
-                    } else if (failure != null && !cancelled) {
-                        repository.addMessage(conversationId, "assistant", failure!!, isError = true)
+                    val error = failure.takeIf { !cancelled }
+                    val savedContent = content.ifBlank { error.orEmpty() }
+                    if (savedContent.isNotBlank() || reasoning.isNotBlank()) {
+                        repository.addMessage(
+                            conversationId,
+                            "assistant",
+                            savedContent,
+                            reasoning,
+                            isError = error != null
+                        )
                     }
                     repository.touch(conversationId)
                     _isStreaming.value = false
