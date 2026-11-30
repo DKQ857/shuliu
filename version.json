@@ -1,7 +1,7 @@
 {
-  "versionCode": 18,
-  "versionName": "2.6.1",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.1/Shuliu-v2.6.1.apk",
+  "versionCode": 19,
+  "versionName": "2.6.2",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.2/Shuliu-v2.6.2.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "会话抽屉新增「星云记忆」入口，位于新建对话与最近对话之间，可直达长期记忆与 3D 星图。"
+  "notes": "新增推理等级（默认/低/中/高），图片支持一次多选（最多 4 张），并优化带图对话上传稳定性。"
 }
