@@ -1,7 +1,7 @@
 {
-  "versionCode": 19,
-  "versionName": "2.6.2",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.2/Shuliu-v2.6.2.apk",
+  "versionCode": 20,
+  "versionName": "2.6.3",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.3/Shuliu-v2.6.3.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增推理等级（默认/低/中/高），图片支持一次多选（最多 4 张），并优化带图对话上传稳定性。"
+  "notes": "修复带图推理中流式响应中断后只保留半截思考的问题，正文未生成时自动重试，并增加输出额度截断提示。"
 }
