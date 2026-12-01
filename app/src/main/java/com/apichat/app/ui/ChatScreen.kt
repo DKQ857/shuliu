@@ -128,20 +128,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val SUGGESTIONS = listOf(
-    "帮我写一封简洁的请假邮件",
-    "用一句话解释量子纠缠",
-    "给我三个周末放松的建议",
-    "把这段代码改写得更易读"
-)
-
-private val VIDEO_SUGGESTIONS = listOf(
-    "一只橘猫在窗台上看雨，电影感慢镜头",
-    "无人机穿过云层俯瞰雪山日出",
-    "水墨风格，一叶小舟缓缓划过江面",
-    "霓虹灯下的赛博朋克街道，镜头缓慢推进"
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
@@ -168,12 +154,13 @@ fun ChatScreen(
         viewModel.activeModel(currentConversation)
     }
     val isVideoModel = activeModel?.first?.isVideo == true
-    val showWelcome = messages.isEmpty() && streamingText.isEmpty() && streamingReasoning.isEmpty()
+    var justSent by remember(currentConversation?.id) { mutableStateOf(false) }
+    val showWelcome = !justSent && !isStreaming &&
+        messages.isEmpty() && streamingText.isEmpty() && streamingReasoning.isEmpty()
 
     val effort = viewModel.settings.reasoningEffort
-    val activeBrand = brandOf(activeModel?.second.orEmpty())
     val modelLabel = activeModel?.let {
-        "${it.first.name} · ${it.second}" + if (effort.isNotBlank()) " · $effort" else ""
+        it.second + if (effort.isNotBlank()) " · $effort" else ""
     } ?: "选择模型"
 
     LaunchedEffect(Unit) {
@@ -252,6 +239,33 @@ fun ChatScreen(
         }
     }
 
+    val inputBar: @Composable () -> Unit = {
+        ChatInputBar(
+            input = input,
+            isStreaming = isStreaming,
+            isVideoModel = isVideoModel,
+            attachments = attachments,
+            modelLabel = modelLabel,
+            modelName = activeModel?.second.orEmpty(),
+            onModelClick = {
+                if (providers.isEmpty()) {
+                    onOpenProviders()
+                } else {
+                    showModelSheet = true
+                }
+            },
+            onInputChange = viewModel::updateInput,
+            onSend = {
+                justSent = true
+                viewModel.send()
+            },
+            onStop = viewModel::stopGeneration,
+            onAttach = { showAttachSheet = true },
+            onVoice = startVoiceInput,
+            onRemoveAttachment = viewModel::removePendingAttachment
+        )
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -260,34 +274,15 @@ fun ChatScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             ChatTopBar(
-                title = currentConversation?.title ?: "新对话",
                 onOpenDrawer = onOpenDrawer,
-                onNewConversation = viewModel::newConversation
+                onNewConversation = {
+                    justSent = false
+                    viewModel.newConversation()
+                }
             )
         },
         bottomBar = {
-            ChatInputBar(
-                input = input,
-                isStreaming = isStreaming,
-                isVideoModel = isVideoModel,
-                attachments = attachments,
-                modelLabel = modelLabel,
-                modelGlyph = activeBrand.glyph,
-                modelColor = activeBrand.color,
-                onModelClick = {
-                    if (providers.isEmpty()) {
-                        onOpenProviders()
-                    } else {
-                        showModelSheet = true
-                    }
-                },
-                onInputChange = viewModel::updateInput,
-                onSend = viewModel::send,
-                onStop = viewModel::stopGeneration,
-                onAttach = { showAttachSheet = true },
-                onVoice = startVoiceInput,
-                onRemoveAttachment = viewModel::removePendingAttachment
-            )
+            if (!showWelcome) inputBar()
         }
     ) { padding ->
         Box(
@@ -296,14 +291,19 @@ fun ChatScreen(
                 .padding(padding)
         ) {
             if (showWelcome) {
-                WelcomeContent(
-                    active = activeModel,
-                    isVideoModel = isVideoModel,
-                    onSuggestionClick = { suggestion ->
-                        viewModel.updateInput(suggestion)
-                        viewModel.send()
-                    }
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    WelcomeContent(
+                        active = activeModel,
+                        isVideoModel = isVideoModel,
+                        inputSlot = inputBar
+                    )
+                }
             } else {
                 MessageList(
                     messages = messages,
@@ -428,7 +428,6 @@ private fun AttachmentTile(
 
 @Composable
 private fun ChatTopBar(
-    title: String,
     onOpenDrawer: () -> Unit,
     onNewConversation: () -> Unit
 ) {
@@ -449,18 +448,7 @@ private fun ChatTopBar(
                 )
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.weight(1f))
 
             IconButton(onClick = onNewConversation) {
                 Icon(
@@ -477,19 +465,15 @@ private fun ChatTopBar(
 private fun WelcomeContent(
     active: Pair<Provider, String>?,
     isVideoModel: Boolean,
-    onSuggestionClick: (String) -> Unit
+    inputSlot: @Composable () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .fillMaxWidth()
             .padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(8.dp))
-        WelcomeLogo(size = 200.dp)
-        Spacer(Modifier.height(4.dp))
         Text(
             text = if (isVideoModel) "描述一下你想生成的视频" else "有什么可以帮你的？",
             style = MaterialTheme.typography.headlineMedium,
@@ -501,54 +485,12 @@ private fun WelcomeContent(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(28.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            (if (isVideoModel) VIDEO_SUGGESTIONS else SUGGESTIONS).chunked(2).forEach { rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    rowItems.forEach { suggestion ->
-                        SuggestionCard(
-                            text = suggestion,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(96.dp),
-                            onClick = { onSuggestionClick(suggestion) }
-                        )
-                    }
-                    if (rowItems.size == 1) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            inputSlot()
         }
-        Spacer(Modifier.height(48.dp))
-    }
-}
-
-@Composable
-private fun SuggestionCard(
-    text: String,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant
-        )
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(14.dp)
-        )
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -1030,8 +972,7 @@ private fun ChatInputBar(
     isVideoModel: Boolean,
     attachments: List<Attachment>,
     modelLabel: String,
-    modelGlyph: String,
-    modelColor: Color,
+    modelName: String,
     onModelClick: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -1042,48 +983,8 @@ private fun ChatInputBar(
 ) {
     val hasContent = input.isNotBlank() || attachments.isNotEmpty()
 
-    Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f)) {
+    Surface(color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Surface(
-                onClick = onModelClick,
-                color = Color.Transparent,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(modelColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = modelGlyph,
-                            color = Color.White,
-                            fontSize = 9.sp
-                        )
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = modelLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
             if (attachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -1101,52 +1002,30 @@ private fun ChatInputBar(
                 }
             }
             Surface(
-                shape = RoundedCornerShape(30.dp),
-                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.background,
                 border = androidx.compose.foundation.BorderStroke(
                     1.dp,
-                    MaterialTheme.colorScheme.outlineVariant
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp)
                     .navigationBarsPadding()
             ) {
-                Row(
-                    modifier = Modifier.padding(6.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    if (!isVideoModel) {
-                        Surface(
-                            onClick = onAttach,
-                            enabled = !isStreaming,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = "添加附件",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                    }
-
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     BasicTextField(
                         value = input,
                         onValueChange = onInputChange,
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        maxLines = 6,
+                        maxLines = 8,
                         decorationBox = { innerTextField ->
                             Box {
                                 if (input.isEmpty()) {
@@ -1167,50 +1046,101 @@ private fun ChatInputBar(
                         }
                     )
 
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.height(8.dp))
 
-                    when {
-                        isStreaming -> FilledIconButton(
-                            onClick = onStop,
-                            modifier = Modifier.size(40.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Stop,
-                                contentDescription = "停止生成",
-                                modifier = Modifier.size(20.dp)
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!isVideoModel) {
+                            Surface(
+                                onClick = onAttach,
+                                enabled = !isStreaming,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = "添加附件",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
                         }
-                        hasContent -> FilledIconButton(
-                            onClick = onSend,
-                            modifier = Modifier.size(40.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
-                            )
+
+                        Surface(
+                            onClick = onModelClick,
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.Transparent
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.ArrowUpward,
-                                contentDescription = "发送",
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        else -> Surface(
-                            onClick = onVoice,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Mic,
-                                    contentDescription = "语音输入",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(21.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ProviderAvatar(model = modelName, size = 16.dp)
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = modelLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
+                                Icon(
+                                    imageVector = Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        when {
+                            isStreaming -> FilledIconButton(
+                                onClick = onStop,
+                                modifier = Modifier.size(36.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Stop,
+                                    contentDescription = "停止生成",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            hasContent -> FilledIconButton(
+                                onClick = onSend,
+                                modifier = Modifier.size(36.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowUpward,
+                                    contentDescription = "发送",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            else -> Surface(
+                                onClick = onVoice,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Mic,
+                                        contentDescription = "语音输入",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                             }
                         }
                     }

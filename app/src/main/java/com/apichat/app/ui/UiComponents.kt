@@ -2,6 +2,7 @@ package com.apichat.app.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -52,32 +53,45 @@ fun AssistantAvatar(size: Dp = 32.dp) {
     LogoBadge(size = size)
 }
 
-/** 按模型名推断的供应商徽标：颜色 + 图标字符 + 名称 */
-data class ModelBrand(val label: String, val glyph: String, val color: Color)
+/** 按模型名映射到供应商官方图标（simple-icons 矢量）与品牌色 */
+data class ModelBrand(
+    val label: String,
+    val iconRes: Int?,
+    val glyph: String,
+    val color: Color
+)
 
 fun brandOf(model: String): ModelBrand {
     val m = model.lowercase()
     return when {
-        m.contains("deepseek") -> ModelBrand("DeepSeek", "🐳", Color(0xFF4D6BFE))
-        m.contains("claude") || m.contains("anthropic") -> ModelBrand("Claude", "✳", Color(0xFFD97757))
-        m.contains("qwen") || m.contains("tongyi") || m.contains("通义") -> ModelBrand("通义", "☁", Color(0xFF615CED))
-        m.contains("glm") || m.contains("zhipu") || m.contains("智谱") -> ModelBrand("智谱", "◆", Color(0xFF3859FF))
-        m.contains("kimi") || m.contains("moonshot") -> ModelBrand("Kimi", "🌙", Color(0xFF2B2B2B))
-        m.contains("gemini") -> ModelBrand("Gemini", "✦", Color(0xFF4285F4))
+        m.contains("deepseek") ->
+            ModelBrand("DeepSeek", R.drawable.ic_brand_deepseek, "", Color(0xFF4D6BFE))
+        m.contains("claude") || m.contains("anthropic") ->
+            ModelBrand("Claude", R.drawable.ic_brand_anthropic, "", Color(0xFFD97757))
+        m.contains("qwen") || m.contains("tongyi") || m.contains("通义") ->
+            ModelBrand("通义", R.drawable.ic_brand_qwen, "", Color(0xFF615CED))
+        m.contains("kimi") || m.contains("moonshot") ->
+            ModelBrand("Kimi", R.drawable.ic_brand_moonshot, "", Color(0xFF17171C))
+        m.contains("gemini") ->
+            ModelBrand("Gemini", R.drawable.ic_brand_gemini, "", Color(0xFF1A73E8))
         m.contains("doubao") || m.contains("豆包") || m.contains("volc") || m.contains("火山") ->
-            ModelBrand("豆包", "🌋", Color(0xFF3B5BFF))
-        m.contains("grok") -> ModelBrand("Grok", "𝕏", Color(0xFF171717))
+            ModelBrand("豆包", R.drawable.ic_brand_bytedance, "", Color(0xFF325AB4))
+        m.contains("grok") || m == "x" || m.startsWith("x-") ->
+            ModelBrand("Grok", R.drawable.ic_brand_x, "", Color(0xFF17171C))
         m.contains("gpt") || m.contains("openai") || m.startsWith("o1") || m.startsWith("o3") ->
-            ModelBrand("OpenAI", "◎", Color(0xFF10A37F))
+            ModelBrand("OpenAI", R.drawable.ic_brand_openai, "", Color(0xFF10A37F))
+        m.contains("glm") || m.contains("zhipu") || m.contains("智谱") ->
+            ModelBrand("智谱", null, "智", Color(0xFF3859FF))
         else -> ModelBrand(
             label = model.ifBlank { "AI" },
+            iconRes = null,
             glyph = m.firstOrNull()?.uppercase() ?: "AI",
             color = Color(0xFF0F9D8A)
         )
     }
 }
 
-/** 消息头像：显示该条回复所用模型的供应商徽标 */
+/** 消息头像：直接显示该条回复所用供应商的官方图标 */
 @Composable
 fun ProviderAvatar(model: String, size: Dp = 30.dp) {
     val brand = brandOf(model)
@@ -85,14 +99,24 @@ fun ProviderAvatar(model: String, size: Dp = 30.dp) {
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(brand.color),
+            .background(Color.White)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = brand.glyph,
-            color = Color.White,
-            fontSize = (size.value * 0.5f).sp
-        )
+        if (brand.iconRes != null) {
+            Icon(
+                painter = painterResource(brand.iconRes),
+                contentDescription = brand.label,
+                tint = brand.color,
+                modifier = Modifier.size(size * 0.62f)
+            )
+        } else {
+            Text(
+                text = brand.glyph,
+                color = brand.color,
+                fontSize = (size.value * 0.44f).sp
+            )
+        }
     }
 }
 
