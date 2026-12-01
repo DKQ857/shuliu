@@ -42,6 +42,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +88,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -98,7 +101,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +112,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.data.Attachment
@@ -619,6 +626,7 @@ private fun MessageItem(
         val attachments = remember(message.attachments) { Attachment.decode(message.attachments) }
         val images = attachments.filter { it.isImage }
         val files = attachments.filterNot { it.isImage }
+        var previewImage by remember(message.id) { mutableStateOf<Attachment?>(null) }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -637,7 +645,8 @@ private fun MessageItem(
                             AttachmentThumbnail(
                                 attachment = attachment,
                                 size = if (images.size == 1) 200.dp else 132.dp,
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(14.dp),
+                                onClick = { previewImage = attachment }
                             )
                         }
                     }
@@ -683,6 +692,13 @@ private fun MessageItem(
                     }
                 }
             }
+        }
+
+        previewImage?.let { attachment ->
+            ImagePreviewDialog(
+                attachment = attachment,
+                onDismiss = { previewImage = null }
+            )
         }
         return
     }
@@ -1233,13 +1249,19 @@ private fun AttachmentPreview(attachment: Attachment, onRemove: () -> Unit) {
 }
 
 @Composable
-private fun AttachmentThumbnail(attachment: Attachment, size: Dp, shape: Shape) {
+private fun AttachmentThumbnail(
+    attachment: Attachment,
+    size: Dp,
+    shape: Shape,
+    onClick: (() -> Unit)? = null
+) {
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.path) {
         value = withContext(Dispatchers.IO) {
             runCatching { BitmapFactory.decodeFile(attachment.path) }.getOrNull()
         }
     }
     val image = bitmap
+    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     if (image != null) {
         androidx.compose.foundation.Image(
             bitmap = image.asImageBitmap(),
@@ -1249,13 +1271,15 @@ private fun AttachmentThumbnail(attachment: Attachment, size: Dp, shape: Shape) 
                 .size(size)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(clickModifier)
         )
     } else {
         Box(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(clickModifier),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -1263,6 +1287,74 @@ private fun AttachmentThumbnail(attachment: Attachment, size: Dp, shape: Shape) 
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun ImagePreviewDialog(attachment: Attachment, onDismiss: () -> Unit) {
+    var scale by remember(attachment.path) { mutableFloatStateOf(1f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { onDismiss() })
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        scale = (scale * zoom).coerceIn(1f, 5f)
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, attachment.path) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeFile(attachment.path, bounds)
+                        var sample = 1
+                        while (bounds.outWidth / (sample * 2) >= 2048) sample *= 2
+                        BitmapFactory.decodeFile(
+                            attachment.path,
+                            BitmapFactory.Options().apply { inSampleSize = sample }
+                        )
+                    }.getOrNull()
+                }
+            }
+            bitmap?.let {
+                androidx.compose.foundation.Image(
+                    bitmap = it.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                        .graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            clip = false
+                        )
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = "关闭",
+                    tint = Color.White
+                )
+            }
         }
     }
 }
