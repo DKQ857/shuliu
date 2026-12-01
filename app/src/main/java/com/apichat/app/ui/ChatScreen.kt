@@ -72,6 +72,7 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -255,6 +256,7 @@ fun ChatScreen(
             ChatTopBar(
                 title = currentConversation?.title ?: "新对话",
                 active = activeModel,
+                reasoningEffort = viewModel.settings.reasoningEffort,
                 onOpenDrawer = onOpenDrawer,
                 onNewConversation = viewModel::newConversation,
                 onModelClick = {
@@ -313,6 +315,8 @@ fun ChatScreen(
             providers = providers,
             activeProviderId = activeModel?.first?.id,
             activeModel = activeModel?.second,
+            reasoningEffort = viewModel.settings.reasoningEffort,
+            onReasoningChange = { viewModel.settings.updateReasoningEffort(it) },
             onSelect = { providerId, model ->
                 viewModel.selectModel(providerId, model)
                 showModelSheet = false
@@ -418,6 +422,7 @@ private fun AttachmentTile(
 private fun ChatTopBar(
     title: String,
     active: Pair<Provider, String>?,
+    reasoningEffort: String = "",
     onOpenDrawer: () -> Unit,
     onNewConversation: () -> Unit,
     onModelClick: () -> Unit
@@ -461,7 +466,10 @@ private fun ChatTopBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = active?.let { "${it.first.name} · ${it.second}" } ?: "选择模型",
+                            text = active?.let {
+                                "${it.first.name} · ${it.second}" +
+                                    if (reasoningEffort.isNotBlank()) " · $reasoningEffort" else ""
+                            } ?: "选择模型",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1365,6 +1373,8 @@ private fun ModelPickerSheet(
     providers: List<Provider>,
     activeProviderId: Long?,
     activeModel: String?,
+    reasoningEffort: String,
+    onReasoningChange: (String) -> Unit,
     onSelect: (Long, String) -> Unit,
     onManageProviders: () -> Unit,
     onDismiss: () -> Unit
@@ -1392,6 +1402,32 @@ private fun ModelPickerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
+
+            Text(
+                text = "推理等级",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "auto", "low" to "low", "high" to "high", "max" to "max")
+                    .forEach { (value, label) ->
+                        FilterChip(
+                            selected = reasoningEffort == value,
+                            onClick = { onReasoningChange(value) },
+                            label = { Text(label) }
+                        )
+                    }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "仅对支持 reasoning_effort 的模型生效，auto 不发送该参数。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             if (providers.isEmpty()) {
                 Text(
