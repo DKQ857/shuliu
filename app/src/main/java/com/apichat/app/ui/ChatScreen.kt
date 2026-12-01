@@ -170,6 +170,12 @@ fun ChatScreen(
     val isVideoModel = activeModel?.first?.isVideo == true
     val showWelcome = messages.isEmpty() && streamingText.isEmpty() && streamingReasoning.isEmpty()
 
+    val effort = viewModel.settings.reasoningEffort
+    val activeBrand = brandOf(activeModel?.second.orEmpty())
+    val modelLabel = activeModel?.let {
+        "${it.first.name} · ${it.second}" + if (effort.isNotBlank()) " · $effort" else ""
+    } ?: "选择模型"
+
     LaunchedEffect(Unit) {
         viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
     }
@@ -255,17 +261,8 @@ fun ChatScreen(
         topBar = {
             ChatTopBar(
                 title = currentConversation?.title ?: "新对话",
-                active = activeModel,
-                reasoningEffort = viewModel.settings.reasoningEffort,
                 onOpenDrawer = onOpenDrawer,
-                onNewConversation = viewModel::newConversation,
-                onModelClick = {
-                    if (providers.isEmpty()) {
-                        onOpenProviders()
-                    } else {
-                        showModelSheet = true
-                    }
-                }
+                onNewConversation = viewModel::newConversation
             )
         },
         bottomBar = {
@@ -274,6 +271,16 @@ fun ChatScreen(
                 isStreaming = isStreaming,
                 isVideoModel = isVideoModel,
                 attachments = attachments,
+                modelLabel = modelLabel,
+                modelGlyph = activeBrand.glyph,
+                modelColor = activeBrand.color,
+                onModelClick = {
+                    if (providers.isEmpty()) {
+                        onOpenProviders()
+                    } else {
+                        showModelSheet = true
+                    }
+                },
                 onInputChange = viewModel::updateInput,
                 onSend = viewModel::send,
                 onStop = viewModel::stopGeneration,
@@ -302,6 +309,7 @@ fun ChatScreen(
                     messages = messages,
                     streamingText = streamingText,
                     streamingReasoning = streamingReasoning,
+                    streamingModel = activeModel?.second.orEmpty(),
                     isStreaming = isStreaming,
                     suppressStreaming = isVideoModel,
                     onRegenerate = viewModel::regenerate
@@ -421,11 +429,8 @@ private fun AttachmentTile(
 @Composable
 private fun ChatTopBar(
     title: String,
-    active: Pair<Provider, String>?,
-    reasoningEffort: String = "",
     onOpenDrawer: () -> Unit,
-    onNewConversation: () -> Unit,
-    onModelClick: () -> Unit
+    onNewConversation: () -> Unit
 ) {
     Surface(color = Color.Transparent) {
         Row(
@@ -455,34 +460,6 @@ private fun ChatTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
-                Surface(
-                    onClick = onModelClick,
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = active?.let {
-                                "${it.first.name} · ${it.second}" +
-                                    if (reasoningEffort.isNotBlank()) " · $reasoningEffort" else ""
-                            } ?: "选择模型",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
             }
 
             IconButton(onClick = onNewConversation) {
@@ -580,6 +557,7 @@ private fun MessageList(
     messages: List<Message>,
     streamingText: String,
     streamingReasoning: String,
+    streamingModel: String,
     isStreaming: Boolean,
     suppressStreaming: Boolean,
     onRegenerate: () -> Unit
@@ -615,7 +593,8 @@ private fun MessageList(
             item(key = "streaming") {
                 StreamingMessage(
                     text = streamingText,
-                    reasoning = streamingReasoning
+                    reasoning = streamingReasoning,
+                    model = streamingModel
                 )
             }
         }
@@ -712,7 +691,7 @@ private fun MessageItem(
     }
 
     Row(modifier = Modifier.fillMaxWidth()) {
-        AssistantAvatar(size = 30.dp)
+        ProviderAvatar(model = message.model, size = 30.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (message.reasoning.isNotBlank()) {
@@ -875,9 +854,9 @@ private fun openInBrowser(context: android.content.Context, url: String) {
 }
 
 @Composable
-private fun StreamingMessage(text: String, reasoning: String) {
+private fun StreamingMessage(text: String, reasoning: String, model: String) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        AssistantAvatar(size = 30.dp)
+        ProviderAvatar(model = model, size = 30.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             if (reasoning.isNotBlank()) {
@@ -1050,6 +1029,10 @@ private fun ChatInputBar(
     isStreaming: Boolean,
     isVideoModel: Boolean,
     attachments: List<Attachment>,
+    modelLabel: String,
+    modelGlyph: String,
+    modelColor: Color,
+    onModelClick: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -1062,6 +1045,45 @@ private fun ChatInputBar(
     Surface(color = MaterialTheme.colorScheme.background.copy(alpha = 0.78f)) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Surface(
+                onClick = onModelClick,
+                color = Color.Transparent,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(modelColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = modelGlyph,
+                            color = Color.White,
+                            fontSize = 9.sp
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = modelLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
             if (attachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier

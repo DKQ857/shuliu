@@ -56,7 +56,8 @@ class ChatRepository(private val dao: ChatDao) {
         videoUrl: String = "",
         taskId: String = "",
         mediaStatus: String = Message.MEDIA_NONE,
-        attachments: String = ""
+        attachments: String = "",
+        model: String = ""
     ): Message {
         val message = Message(
             conversationId = conversationId,
@@ -68,6 +69,7 @@ class ChatRepository(private val dao: ChatDao) {
             taskId = taskId,
             mediaStatus = mediaStatus,
             attachments = attachments,
+            model = model,
             createdAt = System.currentTimeMillis()
         )
         val id = dao.insertMessage(message)

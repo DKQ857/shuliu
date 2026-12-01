@@ -349,7 +349,8 @@ class ChatViewModel(
                             "assistant",
                             savedContent,
                             reasoning,
-                            isError = error != null
+                            isError = error != null,
+                            model = model
                         )
                     }
                     repository.touch(conversationId)

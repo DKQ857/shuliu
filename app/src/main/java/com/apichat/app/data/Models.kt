@@ -36,6 +36,8 @@ data class Message(
     val mediaStatus: String = MEDIA_NONE,
     /** 附件 JSON（见 Attachment.encode） */
     val attachments: String = "",
+    /** 生成该条回复的模型名，用于显示供应商图标 */
+    val model: String = "",
     val createdAt: Long = System.currentTimeMillis()
 ) {
     companion object {
