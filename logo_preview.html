@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LogoIntroAnimation 预览</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    min-height: 100vh;
+    background: #f3f4f6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  /* 模拟纯白页面背景 */
+  .page {
+    width: 480px;
+    height: 480px;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 4px 24px rgba(0,0,0,.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* === 对应 Compose 组件：170dp 见方区域（放大到 340px 便于观察） === */
+  .stage {
+    position: relative;
+    width: 340px;
+    height: 340px;
+  }
+
+  /* 一次性时间线：淡入放大 450ms → 停留 2000ms → 淡出 480ms，共 2.93s */
+  .intro { animation: intro 2.93s ease-out forwards; }
+  @keyframes intro {
+    0%    { opacity: 0; transform: scale(0.6); }
+    15.4% { opacity: 1; transform: scale(1); }   /* 450ms */
+    83.6% { opacity: 1; transform: scale(1); }   /* 2450ms */
+    100%  { opacity: 0; transform: scale(1); }   /* 2930ms */
+  }
+
+  :root { --brand: #0D9488; }
+
+  /* 呼吸光晕：径向渐变，边缘渐隐到 0 */
+  .halo {
+    position: absolute; inset: 0; margin: auto;
+    width: 88%; height: 88%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(13,148,136,.28), rgba(13,148,136,0) 70%);
+    animation: breathe 1.6s ease-in-out infinite alternate;
+  }
+  @keyframes breathe {
+    from { transform: scale(1); }
+    to   { transform: scale(1.1); }
+  }
+
+  /* 涟漪扩散环 ×2（相位错开） */
+  .ring {
+    position: absolute; inset: 0; margin: auto;
+    border-radius: 50%;
+    border: 2px solid rgba(13,148,136,.45);
+    width: 22%; height: 22%;
+    opacity: 0;
+    animation: ripple 2.6s linear infinite;
+  }
+  .ring.r2 { animation-delay: 1.3s; }
+  @keyframes ripple {
+    0%   { width: 22%; height: 22%; opacity: .45; }
+    100% { width: 80%; height: 80%; opacity: 0; }
+  }
+
+  /* 环绕光点：整体旋转 */
+  .orbit {
+    position: absolute; inset: 0;
+    animation: spin 4.2s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .dot {
+    position: absolute;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(13,148,136,.9) 30%, rgba(13,148,136,.5) 60%, rgba(13,148,136,0) 100%);
+    /* 8 个点均匀分布在 66% 半径的轨道上 */
+  }
+  .dot:nth-child(1) { left: calc(50% + 33% * 1.000); top: calc(50% + 33% * 0.000); }
+  .dot:nth-child(2) { left: calc(50% + 33% * 0.707); top: calc(50% + 33% * 0.707); }
+  .dot:nth-child(3) { left: calc(50% + 33% * 0.000); top: calc(50% + 33% * 1.000); }
+  .dot:nth-child(4) { left: calc(50% - 33% * 0.707); top: calc(50% + 33% * 0.707); }
+  .dot:nth-child(5) { left: calc(50% - 33% * 1.000); top: calc(50% - 33% * 0.000); }
+  .dot:nth-child(6) { left: calc(50% - 33% * 0.707); top: calc(50% - 33% * 0.707); }
+  .dot:nth-child(7) { left: calc(50% - 33% * 0.000); top: calc(50% - 33% * 1.000); }
+  .dot:nth-child(8) { left: calc(50% + 33% * 0.707); top: calc(50% - 33% * 0.707); }
+
+  /* 中心吉祥物：圆形裁剪 + 边缘渐隐 */
+  .mascot {
+    position: absolute; inset: 0; margin: auto;
+    width: 50%; height: 50%;
+    border-radius: 50%;
+    object-fit: cover;
+    -webkit-mask-image: radial-gradient(circle, #000 60%, transparent 100%);
+            mask-image: radial-gradient(circle, #000 60%, transparent 100%);
+  }
+
+  .bar { display: flex; align-items: center; gap: 16px; }
+  .phase { font-size: 13px; color: #6b7280; min-width: 130px; }
+  button {
+    font-size: 14px; font-weight: 500;
+    color: #fff; background: var(--brand);
+    border: none; border-radius: 999px;
+    padding: 8px 22px; cursor: pointer;
+  }
+  button:active { transform: scale(.97); }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="stage intro" id="stage">
+      <div class="halo"></div>
+      <div class="ring"></div>
+      <div class="ring r2"></div>
+      <div class="orbit">
+        <div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
+        <div class="dot"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div>
+      </div>
+      <img class="mascot" src="mascot.png" alt="mascot">
+    </div>
+  </div>
+  <div class="bar">
+    <span class="phase" id="phase">淡入 + 放大</span>
+    <button id="replay" type="button">重新播放</button>
+  </div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  var phase = document.getElementById('phase');
+  var btn = document.getElementById('replay');
+  var timers = [];
+
+  function setPhase(t, text) {
+    timers.push(setTimeout(function () { phase.textContent = text; }, t));
+  }
+
+  function play() {
+    timers.forEach(clearTimeout); timers = [];
+    stage.classList.remove('intro');
+    void stage.offsetWidth;            // 强制重排以重启动画
+    stage.classList.add('intro');
+    phase.textContent = '淡入 + 放大';
+    setPhase(450, '停留');
+    setPhase(2450, '淡出');
+    setPhase(2930, '结束');
+  }
+
+  btn.addEventListener('click', play);
+  play();
+})();
+</script>
+</body>
+</html>
