@@ -64,6 +64,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
@@ -106,6 +107,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.data.Attachment
 import com.apichat.app.data.AttachmentStore
@@ -113,8 +115,10 @@ import com.apichat.app.data.Conversation
 import com.apichat.app.data.Message
 import com.apichat.app.data.Provider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private val SUGGESTIONS = listOf(
     "帮我写一封简洁的请假邮件",
@@ -183,6 +187,21 @@ fun ChatScreen(
                 when {
                     failed > 0 -> snackbarHostState.showSnackbar("有 $failed 张图片读取失败")
                     uris.size > selected.size -> snackbarHostState.showSnackbar("最多添加 4 张图片，已保留前 ${selected.size} 张")
+                }
+            }
+        }
+    }
+
+    var cameraImageUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraImageUri
+        if (ok && uri != null) {
+            scope.launch {
+                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importImage(context, uri) }
+                if (attachment == null) {
+                    snackbarHostState.showSnackbar("照片读取失败，请重试")
+                } else {
+                    viewModel.addPendingAttachment(attachment)
                 }
             }
         }
@@ -310,82 +329,80 @@ fun ChatScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 28.dp)
             ) {
-                Text("添加附件", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "图片会压缩后发送给支持视觉的模型；文件支持常见文本格式",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                AttachmentOption(
-                    icon = Icons.Outlined.Photo,
-                    title = "图片",
-                    subtitle = "可一次多选，每条消息最多 4 张",
-                    onClick = {
-                        showAttachSheet = false
-                        imagePicker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
-                )
-                AttachmentOption(
-                    icon = Icons.Outlined.Description,
-                    title = "文件",
-                    subtitle = "文本、代码、Markdown、CSV 等，最大 1 MB",
-                    onClick = {
-                        showAttachSheet = false
-                        filePicker.launch(arrayOf("*/*"))
-                    }
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AttachmentTile(
+                        icon = Icons.Outlined.PhotoCamera,
+                        label = "拍照",
+                        onClick = {
+                            showAttachSheet = false
+                            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                file
+                            )
+                            cameraImageUri = uri
+                            cameraLauncher.launch(uri)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttachmentTile(
+                        icon = Icons.Outlined.Photo,
+                        label = "相册",
+                        onClick = {
+                            showAttachSheet = false
+                            imagePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttachmentTile(
+                        icon = Icons.Outlined.AttachFile,
+                        label = "文件",
+                        onClick = {
+                            showAttachSheet = false
+                            filePicker.launch(arrayOf("*/*"))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AttachmentOption(
+private fun AttachmentTile(
     icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        color = Color.Transparent,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(22.dp),
+        modifier = modifier.height(112.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .padding(9.dp)
-                        .size(20.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(30.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -929,6 +946,13 @@ private fun ReasoningBlock(text: String, streaming: Boolean) {
     var expanded by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
         if (streaming) expanded = true
+    }
+    // 展开后 3 秒自动收起，避免长思考刷屏；需要细看可再点开
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            delay(3000)
+            expanded = false
+        }
     }
 
     Surface(

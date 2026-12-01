@@ -848,7 +848,7 @@ class ChatViewModel(
             ?: list.first()
         val storedModel = conversation?.model
         val model = when {
-            !storedModel.isNullOrBlank() -> storedModel
+            !storedModel.isNullOrBlank() && storedModel in provider.modelList -> storedModel
             settings.defaultProviderId == provider.id && settings.defaultModel.isNotBlank() ->
                 settings.defaultModel
             else -> provider.modelList.firstOrNull().orEmpty()
@@ -887,7 +887,8 @@ class ChatViewModel(
 
     private fun resolveModel(conversation: Conversation, provider: Provider): String {
         val stored = conversation.model
-        if (!stored.isNullOrBlank()) return stored
+        // 会话里存的模型可能已被删除或改名，失效时回退到默认/第一个，避免请求到不存在的模型
+        if (!stored.isNullOrBlank() && stored in provider.modelList) return stored
         if (settings.defaultProviderId == provider.id && settings.defaultModel.isNotBlank()) {
             return settings.defaultModel
         }

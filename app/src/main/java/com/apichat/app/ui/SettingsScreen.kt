@@ -165,29 +165,29 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemeChip(
-                        label = "默认",
+                        label = "auto",
                         selected = settings.reasoningEffort.isEmpty(),
                         onClick = { settings.updateReasoningEffort("") }
                     )
                     ThemeChip(
-                        label = "低",
+                        label = "low",
                         selected = settings.reasoningEffort == "low",
                         onClick = { settings.updateReasoningEffort("low") }
                     )
                     ThemeChip(
-                        label = "中",
-                        selected = settings.reasoningEffort == "medium",
-                        onClick = { settings.updateReasoningEffort("medium") }
-                    )
-                    ThemeChip(
-                        label = "高",
+                        label = "high",
                         selected = settings.reasoningEffort == "high",
                         onClick = { settings.updateReasoningEffort("high") }
+                    )
+                    ThemeChip(
+                        label = "max",
+                        selected = settings.reasoningEffort == "max",
+                        onClick = { settings.updateReasoningEffort("max") }
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "默认不发送推理参数；仅对支持 reasoning_effort 的 OpenAI 兼容模型生效。若接口提示不支持，请恢复默认。",
+                    text = "auto 不发送推理参数，由模型自行决定；low / high / max 作为 reasoning_effort 发送给支持的 OpenAI 兼容模型。若接口提示不支持，请用 auto。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -299,6 +299,26 @@ fun SettingsScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)
                 ) {
                     Text("检查更新")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "自动检查更新",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = "启动时静默检查，每天最多一次",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.autoUpdateCheck,
+                        onCheckedChange = { settings.updateAutoUpdateCheck(it) }
+                    )
                 }
             }
 

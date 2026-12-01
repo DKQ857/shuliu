@@ -38,9 +38,11 @@ fun AppRoot(viewModel: ChatViewModel) {
         }
     }
 
-    // 每天最多静默检查一次更新
+    // 启动时自动检查更新（每天最多一次，可在设置中关闭）
     LaunchedEffect(Unit) {
-        viewModel.checkForUpdates(manual = false)
+        if (viewModel.settings.autoUpdateCheck) {
+            viewModel.checkForUpdates(manual = false)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

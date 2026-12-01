@@ -33,6 +33,10 @@ class SettingsStore(context: Context) {
     var lastUpdateCheck by mutableStateOf(prefs.getLong(KEY_UPDATE_CHECK, 0L))
         private set
 
+    /** 启动时自动检查更新 */
+    var autoUpdateCheck by mutableStateOf(prefs.getBoolean(KEY_AUTO_UPDATE, true))
+        private set
+
     var defaultProviderId by mutableStateOf(
         prefs.getLong(KEY_DEFAULT_PROVIDER, -1L).takeIf { it > 0 }
     )
@@ -87,6 +91,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putLong(KEY_UPDATE_CHECK, time).apply()
     }
 
+    fun updateAutoUpdateCheck(value: Boolean) {
+        autoUpdateCheck = value
+        prefs.edit().putBoolean(KEY_AUTO_UPDATE, value).apply()
+    }
+
     fun setDefaultModel(providerId: Long?, model: String) {
         defaultProviderId = providerId
         defaultModel = model
@@ -112,5 +121,6 @@ class SettingsStore(context: Context) {
         private const val KEY_MEMORY_ENABLED = "memory_enabled"
         private const val KEY_MEMORY_AUTO = "memory_auto_write"
         private const val KEY_UPDATE_CHECK = "last_update_check"
+        private const val KEY_AUTO_UPDATE = "auto_update_check"
     }
 }
