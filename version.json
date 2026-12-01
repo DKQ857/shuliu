@@ -3,5 +3,5 @@
   "versionName": "2.6.8",
   "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.8/Shuliu-v2.6.8.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "开场动态 logo 改为纯代码绘制（光晕、涟漪、环绕光点），不再依赖视频渲染；输入框与页面统一为纯白，去除淡青色块与青色描边。"
+  "notes": "开场 logo 改为纯代码绘制；新增回复等待星云动画，思考过程出现时自动隐藏；星云记忆默认星图，新增分类筛选、核心星、重要度配色与 3D 效果；供应商模型支持一键自动获取；图片上传上限提升到 9 张；版本号动态读取。"
 }
