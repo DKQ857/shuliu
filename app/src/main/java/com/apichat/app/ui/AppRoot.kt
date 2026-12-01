@@ -46,7 +46,10 @@ fun AppRoot(viewModel: ChatViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AppBackground()
+        AppBackground(
+            mode = viewModel.settings.backgroundMode,
+            customPath = viewModel.settings.backgroundImagePath
+        )
 
         when (screen) {
             AppScreen.Chat -> ModalNavigationDrawer(
