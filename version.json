@@ -1,7 +1,7 @@
 {
-  "versionCode": 20,
-  "versionName": "2.6.3",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.3/Shuliu-v2.6.3.apk",
+  "versionCode": 21,
+  "versionName": "2.6.4",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.4/Shuliu-v2.6.4.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "修复带图推理中流式响应中断后只保留半截思考的问题，正文未生成时自动重试，并增加输出额度截断提示。"
+  "notes": "拍照上传、三宫格附件面板、自动检查更新开关、思考过程 3 秒自动收起、推理等级档位对齐模型原生值（auto/low/high/max）、失效模型自动回退。"
 }
