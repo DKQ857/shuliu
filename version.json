@@ -1,7 +1,7 @@
 {
-  "versionCode": 22,
-  "versionName": "2.6.5",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.5/Shuliu-v2.6.5.apk",
+  "versionCode": 23,
+  "versionName": "2.6.6",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.6/Shuliu-v2.6.6.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "模型与推理等级入口移到输入栏；消息气泡显示供应商图标（DeepSeek 蓝鲸等）；每条回复记录所用模型；页面背景可切换（纯白/青绿粒子/自定义图片）。"
+  "notes": "开场动态 logo：内置视频一次性播放，白底羽化融合；背景固定纯白；模型与推理等级内嵌输入框；供应商官方图标。"
 }
