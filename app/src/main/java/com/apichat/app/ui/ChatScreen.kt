@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -99,6 +100,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -167,12 +169,12 @@ fun ChatScreen(
         viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4)) { uris ->
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9)) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val remaining = 4 - viewModel.pendingAttachments.value.count { it.isImage }
+                val remaining = 9 - viewModel.pendingAttachments.value.count { it.isImage }
                 if (remaining <= 0) {
-                    snackbarHostState.showSnackbar("最多添加 4 张图片")
+                    snackbarHostState.showSnackbar("最多添加 9 张图片")
                     return@launch
                 }
                 val selected = uris.take(remaining)
@@ -187,7 +189,7 @@ fun ChatScreen(
                 }
                 when {
                     failed > 0 -> snackbarHostState.showSnackbar("有 $failed 张图片读取失败")
-                    uris.size > selected.size -> snackbarHostState.showSnackbar("最多添加 4 张图片，已保留前 ${selected.size} 张")
+                    uris.size > selected.size -> snackbarHostState.showSnackbar("最多添加 9 张图片，已保留前 ${selected.size} 张")
                 }
             }
         }
@@ -291,18 +293,21 @@ fun ChatScreen(
                 .padding(padding)
         ) {
             if (showWelcome) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    WelcomeContent(
-                        active = activeModel,
-                        isVideoModel = isVideoModel,
-                        inputSlot = inputBar
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = maxHeight)
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        WelcomeContent(
+                            active = activeModel,
+                            isVideoModel = isVideoModel,
+                            inputSlot = inputBar
+                        )
+                    }
                 }
             } else {
                 MessageList(
@@ -474,7 +479,7 @@ private fun WelcomeContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(8.dp))
-        LogoIntroVideo(size = 170.dp)
+        LogoIntroAnimation(size = 170.dp)
         Spacer(Modifier.height(4.dp))
         Text(
             text = if (isVideoModel) "描述一下你想生成的视频" else "有什么可以帮你的？",
@@ -805,10 +810,12 @@ private fun StreamingMessage(text: String, reasoning: String, model: String) {
         Column(modifier = Modifier.weight(1f)) {
             if (reasoning.isNotBlank()) {
                 ReasoningBlock(text = reasoning, streaming = true)
-                Spacer(Modifier.height(8.dp))
+                if (text.isNotBlank()) Spacer(Modifier.height(8.dp))
             }
             if (text.isBlank()) {
-                TypingIndicator()
+                if (reasoning.isBlank()) {
+                    TypingLogoIndicator(size = 46.dp)
+                }
             } else {
                 MarkdownText(text = text)
             }
@@ -940,34 +947,6 @@ private fun ReasoningBlock(text: String, streaming: Boolean) {
 }
 
 @Composable
-private fun TypingIndicator() {
-    val transition = rememberInfiniteTransition(label = "typing")
-    Row(
-        modifier = Modifier.padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(3) { index ->
-            val alpha by transition.animateFloat(
-                initialValue = 0.2f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 600, delayMillis = index * 160),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "dot$index"
-            )
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha))
-            )
-        }
-    }
-}
-
-@Composable
 private fun ChatInputBar(
     input: String,
     isStreaming: Boolean,
@@ -984,8 +963,12 @@ private fun ChatInputBar(
     onRemoveAttachment: (String) -> Unit
 ) {
     val hasContent = input.isNotBlank() || attachments.isNotEmpty()
+    // 与 AppBackground 保持一致：浅色纯白、深色深底，避免输入区出现色块
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val pageBg = if (dark) Color(0xFF0A0F0E) else Color.White
+    val fieldBorder = if (dark) Color(0xFF1E2F2C) else Color(0xFFE6E8EB)
 
-    Surface(color = MaterialTheme.colorScheme.background) {
+    Surface(color = pageBg) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (attachments.isNotEmpty()) {
                 Row(
@@ -1005,11 +988,8 @@ private fun ChatInputBar(
             }
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.background,
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                ),
+                color = pageBg,
+                border = androidx.compose.foundation.BorderStroke(1.dp, fieldBorder),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp)

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,12 +54,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,20 +88,39 @@ import kotlin.random.Random
 @Composable
 fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     val memories by viewModel.memories.collectAsStateWithLifecycle()
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(1) }
     var query by remember { mutableStateOf("") }
+    var kindFilter by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Memory?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
-    val filtered = remember(memories, query) {
-        val keyword = query.trim()
-        if (keyword.isBlank()) {
-            memories
-        } else {
-            memories.filter {
-                it.content.contains(keyword, ignoreCase = true) ||
-                    it.tags.contains(keyword, ignoreCase = true)
+    val kindCounts = remember(memories) {
+        memories.groupingBy { it.kind }
+            .eachCount()
+            .toList()
+            .sortedByDescending { it.second }
+    }
+    val recentCount = remember(memories) {
+        val weekAgo = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        memories.count { it.createdAt >= weekAgo }
+    }
+    val linkCount = remember(memories) {
+        var count = 0
+        for (i in memories.indices) {
+            for (j in i + 1 until memories.size) {
+                if (memories[i].tagList.intersect(memories[j].tagList).isNotEmpty()) count++
             }
+        }
+        count
+    }
+
+    val filtered = remember(memories, query, kindFilter) {
+        val keyword = query.trim()
+        memories.filter { memory ->
+            (kindFilter == null || memory.kind == kindFilter) &&
+                (keyword.isBlank() ||
+                    memory.content.contains(keyword, ignoreCase = true) ||
+                    memory.tags.contains(keyword, ignoreCase = true))
         }
     }
 
@@ -124,7 +149,7 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "${memories.size} 条 · 只存在本机",
+                        text = "${memories.size} 条 · ${memories.size + linkCount} 连线",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -151,8 +176,43 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("列表") })
                 FilterChip(selected = tab == 1, onClick = { tab = 1 }, label = { Text("星图") })
+                FilterChip(selected = tab == 0, onClick = { tab = 0 }, label = { Text("列表") })
+            }
+
+            if (kindCounts.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier.padding(top = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item {
+                        FilterChip(
+                            selected = kindFilter == null,
+                            onClick = { kindFilter = null },
+                            label = { Text("全部 ${memories.size}") }
+                        )
+                    }
+                    items(kindCounts, key = { it.first }) { entry ->
+                        FilterChip(
+                            selected = kindFilter == entry.first,
+                            onClick = {
+                                kindFilter = if (kindFilter == entry.first) null else entry.first
+                            },
+                            label = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(kindColor(entry.first), CircleShape)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("${Memory.kindLabel(entry.first)} ${entry.second}")
+                                }
+                            }
+                        )
+                    }
+                }
             }
 
             if (tab == 0) {
@@ -201,6 +261,7 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                     }
                 }
             } else {
+                Spacer(Modifier.height(8.dp))
                 if (filtered.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -224,10 +285,35 @@ fun MemoryScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                                 showEditor = true
                             }
                         )
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 22.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.Black.copy(alpha = 0.34f))
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Text(
+                                text = "节点 ${filtered.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                            Text(
+                                text = "连线 ${memories.size + linkCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                            Text(
+                                text = "7 天 +$recentCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                        }
                         Text(
-                            text = "共 ${filtered.size} 条 · 拖动旋转 · 双指缩放 · 点节点编辑",
+                            text = "共 ${filtered.size} 条 · 越亮越重要 · 拖动旋转 · 点节点编辑",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.62f),
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 18.dp)
@@ -344,8 +430,14 @@ private fun MemoryCard(
 
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "重要度 ${"●".repeat(memory.importance)}${"○".repeat((5 - memory.importance).coerceAtLeast(0))}" +
-                    " · 想起 ${memory.recallCount} 次",
+                text = buildAnnotatedString {
+                    append("重要度 ")
+                    withStyle(SpanStyle(color = memoryColor(memory))) {
+                        append("●".repeat(memory.importance))
+                    }
+                    append("○".repeat((5 - memory.importance).coerceAtLeast(0)))
+                    append(" · 想起 ${memory.recallCount} 次")
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -405,6 +497,16 @@ private fun NebulaView(
             }
             .pointerInput(nodes) {
                 detectTapGestures { offset ->
+                    val coreCenter = Offset(size.width / 2f, size.height / 2f)
+                    if (memories.isNotEmpty() && (offset - coreCenter).getDistance() < 42.dp.toPx()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onSelect(
+                            memories.maxWithOrNull(
+                                compareBy<Memory>({ it.importance }, { it.createdAt })
+                            ) ?: memories.first()
+                        )
+                        return@detectTapGestures
+                    }
                     val radius = min(size.width, size.height) / 2f * 0.78f
                     val projected = projectNodes(
                         nodes,
@@ -464,7 +566,38 @@ private fun NebulaView(
             center = Offset(centerX, centerY)
         )
 
+        // 3D 轨道环：两条倾斜椭圆增强空间纵深
+        rotate(degrees = -18f, pivot = Offset(centerX, centerY)) {
+            drawOval(
+                color = Color(0xFF5EEAD4).copy(alpha = 0.10f),
+                topLeft = Offset(centerX - baseRadius * 0.95f, centerY - baseRadius * 0.30f),
+                size = Size(baseRadius * 1.90f, baseRadius * 0.60f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx())
+            )
+        }
+        rotate(degrees = 14f, pivot = Offset(centerX, centerY)) {
+            drawOval(
+                color = Color(0xFF93C5FD).copy(alpha = 0.07f),
+                topLeft = Offset(centerX - baseRadius * 0.80f, centerY - baseRadius * 0.34f),
+                size = Size(baseRadius * 1.60f, baseRadius * 0.68f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.7.dp.toPx())
+            )
+        }
+
         val projected = projectNodes(nodes, yaw, pitch, centerX, centerY, baseRadius, zoom)
+
+        // 核心星连线：所有节点直接连向画布中心
+        if (projected.isNotEmpty()) {
+            val hub = Offset(centerX, centerY)
+            projected.forEach { node ->
+                drawLine(
+                    color = Color(0xFFFDE68A).copy(alpha = 0.05f + 0.06f * node.scale),
+                    start = hub,
+                    end = node.point,
+                    strokeWidth = 0.7.dp.toPx()
+                )
+            }
+        }
 
         // 共享标签之间的连线
         for (i in projected.indices) {
@@ -482,21 +615,31 @@ private fun NebulaView(
             }
         }
 
-        // 由远及近绘制节点
+        // 由远及近绘制节点（近大远小 + 深度雾化 + 球体受光）
         projected.sortedByDescending { it.depth }.forEachIndexed { index, node ->
             val pulse = 0.5f + 0.5f * sin(elapsed * 1.6f + index * 1.3f)
             val color = memoryColor(node.memory)
             val scale = node.scale
             val point = node.point
+            val depthFade = (1f - (node.depth + 1f) / 2f * 0.6f).coerceIn(0.35f, 1f)
+            val coreRadius = (5.6f * scale + 1.3f * pulse) * density
 
             drawCircle(
-                color = color.copy(alpha = (0.10f + 0.20f * pulse) * scale),
-                radius = (15f * scale + 7f * pulse) * density,
+                color = color.copy(alpha = (0.08f + 0.16f * pulse) * scale * depthFade),
+                radius = (16f * scale + 8f * pulse) * density,
                 center = point
             )
             drawCircle(
-                color = color.copy(alpha = (0.55f + 0.4f * pulse) * scale.coerceAtMost(1f)),
-                radius = (3.3f * scale + 1.2f * pulse) * density,
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.90f * depthFade),
+                        color.copy(alpha = 0.95f * depthFade),
+                        color.copy(alpha = 0.22f * depthFade)
+                    ),
+                    center = Offset(point.x - coreRadius * 0.35f, point.y - coreRadius * 0.35f),
+                    radius = coreRadius * 1.7f
+                ),
+                radius = coreRadius,
                 center = point
             )
             if (node.memory.pinned) {
@@ -516,28 +659,90 @@ private fun NebulaView(
                 )
             }
 
-            if (memories.size <= 40 && scale > 0.98f) {
+            if (memories.size <= 40 && scale > 0.9f) {
                 val label = textMeasurer.measure(
                     text = androidx.compose.ui.text.AnnotatedString(node.memory.content.take(10)),
                     style = androidx.compose.ui.text.TextStyle(
-                        color = Color(0xFFD7F5EF).copy(alpha = 0.9f),
+                        color = memoryColor(node.memory).copy(alpha = 0.92f * depthFade),
                         fontSize = 10.sp
                     )
                 )
+                val pad = 8.dp.toPx()
+                val maxX = (size.width - label.size.width - pad).coerceAtLeast(pad)
+                val maxY = (size.height - label.size.height - pad).coerceAtLeast(pad)
                 drawText(
                     textLayoutResult = label,
-                    topLeft = Offset(point.x - label.size.width / 2f, point.y + 10.dp.toPx())
+                    topLeft = Offset(
+                        x = (point.x - label.size.width / 2f).coerceIn(pad, maxX),
+                        y = (point.y + 10.dp.toPx()).coerceIn(pad, maxY)
+                    )
                 )
             }
+        }
+
+        // 核心星：居中、超大、带脉冲光晕
+        if (projected.isNotEmpty()) {
+            val hub = Offset(centerX, centerY)
+            val corePulse = 0.5f + 0.5f * sin(elapsed * 1.8f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFDE68A).copy(alpha = 0.16f + 0.08f * corePulse),
+                        Color(0xFFFDE68A).copy(alpha = 0f)
+                    ),
+                    center = hub,
+                    radius = 70.dp.toPx()
+                ),
+                radius = 70.dp.toPx(),
+                center = hub
+            )
+            drawCircle(
+                color = Color(0xFFFDE68A).copy(alpha = 0.30f + 0.15f * corePulse),
+                radius = 30.dp.toPx(),
+                center = hub
+            )
+            drawCircle(
+                color = Color(0xFFFFF7D6).copy(alpha = 0.95f),
+                radius = 16.dp.toPx(),
+                center = hub
+            )
+            drawCircle(
+                color = Color(0xFFFDE68A).copy(alpha = 0.6f),
+                radius = 22.dp.toPx(),
+                center = hub,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx())
+            )
+            val coreLabel = textMeasurer.measure(
+                text = androidx.compose.ui.text.AnnotatedString("核心 · ${projected.size}"),
+                style = androidx.compose.ui.text.TextStyle(
+                    color = Color(0xFFFDE68A).copy(alpha = 0.95f),
+                    fontSize = 11.sp
+                )
+            )
+            drawText(
+                textLayoutResult = coreLabel,
+                topLeft = Offset(
+                    x = centerX - coreLabel.size.width / 2f,
+                    y = centerY + 34.dp.toPx()
+                )
+            )
         }
     }
 }
 
-private fun memoryColor(memory: Memory): Color = when (memory.kind) {
+private fun kindColor(kind: String): Color = when (kind) {
     Memory.KIND_PROFILE -> Color(0xFFA7F3D0)
     Memory.KIND_PROMISE -> Color(0xFFFDE68A)
     Memory.KIND_TACT -> Color(0xFFC4B5FD)
     else -> Color(0xFF5EEAD4)
+}
+
+private fun memoryColor(memory: Memory): Color = when {
+    memory.importance >= 5 -> Color(0xFFFDE68A)
+    memory.importance == 4 -> Color(0xFF5EEAD4)
+    memory.importance == 3 -> Color(0xFF67E8F9)
+    memory.importance == 2 -> Color(0xFF93C5FD)
+    else -> Color(0xFFA5B4FC)
 }
 
 private data class Star3D(

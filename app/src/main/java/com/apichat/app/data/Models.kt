@@ -109,7 +109,7 @@ data class Memory(
         fun kindLabel(kind: String): String = when (kind) {
             KIND_PROFILE -> "画像"
             KIND_PROMISE -> "约定"
-            KIND_TACT -> "分寸"
+            KIND_TACT -> "偏好"
             else -> "事实"
         }
     }

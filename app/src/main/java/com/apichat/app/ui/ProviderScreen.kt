@@ -3,6 +3,8 @@ package com.apichat.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apichat.app.api.ChatApi
 import com.apichat.app.data.Provider
 import com.apichat.app.data.ProviderPresets
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProviderScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
@@ -95,21 +101,22 @@ fun ProviderScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
         ) {
             item {
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
                             text = "任意 API，随意切换",
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "支持所有 OpenAI 兼容接口、Anthropic 原生接口，以及火山方舟 Seedance、通义万相文生视频。填写 Base URL、API Key 和模型名即可使用。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -185,6 +192,7 @@ fun ProviderScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProviderCard(
     provider: Provider,
@@ -232,9 +240,9 @@ private fun ProviderCard(
 
             if (provider.modelList.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     provider.modelList.take(8).forEach { model ->
                         Surface(
@@ -243,6 +251,19 @@ private fun ProviderCard(
                         ) {
                             Text(
                                 text = model,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (provider.modelList.size > 8) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "+${provider.modelList.size - 8}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -313,6 +334,8 @@ private fun ProviderEditorDialog(
     var models by remember(provider) { mutableStateOf(provider?.models.orEmpty()) }
     var showKey by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var loadingModels by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -454,7 +477,51 @@ private fun ProviderEditorDialog(
                     )
 
                     Spacer(Modifier.height(14.dp))
-                    FieldLabel("模型列表")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FieldLabel("模型列表")
+                        if (protocol == Provider.PROTOCOL_OPENAI) {
+                            TextButton(
+                                enabled = !loadingModels,
+                                onClick = {
+                                    if (baseUrl.isBlank() || apiKey.isBlank()) {
+                                        error = "请先填写 Base URL 和 API Key"
+                                        return@TextButton
+                                    }
+                                    loadingModels = true
+                                    error = null
+                                    scope.launch {
+                                        runCatching { ChatApi.fetchModels(baseUrl, apiKey) }
+                                            .onSuccess { list ->
+                                                if (list.isEmpty()) {
+                                                    error = "接口没有返回模型"
+                                                } else {
+                                                    models = list.joinToString(",")
+                                                }
+                                            }
+                                            .onFailure {
+                                                error = "获取模型失败：${it.message ?: "网络错误"}"
+                                            }
+                                        loadingModels = false
+                                    }
+                                }
+                            ) {
+                                if (loadingModels) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("获取中")
+                                } else {
+                                    Text("自动获取")
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = models,
                         onValueChange = { models = it },

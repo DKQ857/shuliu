@@ -122,12 +122,12 @@ class ChatViewModel(
 
     fun addPendingAttachment(attachment: Attachment) {
         val current = _pendingAttachments.value
-        if (current.size >= 6) {
-            _notice.tryEmit("最多添加 6 个附件")
+        if (current.size >= 12) {
+            _notice.tryEmit("最多添加 12 个附件")
             return
         }
-        if (attachment.isImage && current.count { it.isImage } >= 4) {
-            _notice.tryEmit("最多添加 4 张图片")
+        if (attachment.isImage && current.count { it.isImage } >= 9) {
+            _notice.tryEmit("最多添加 9 张图片")
             return
         }
         _pendingAttachments.value = current + attachment

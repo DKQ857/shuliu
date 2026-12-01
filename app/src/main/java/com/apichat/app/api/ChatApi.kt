@@ -2,6 +2,7 @@ package com.apichat.app.api
 
 import com.apichat.app.data.Provider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -64,6 +65,27 @@ object ChatApi {
             Provider.PROTOCOL_ANTHROPIC -> anthropicStream(provider, params)
             else -> openAiStream(provider, params)
         }
+
+    /** 拉取 OpenAI 兼容接口的模型列表，失败抛出异常 */
+    suspend fun fetchModels(baseUrl: String, apiKey: String): List<String> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(joinUrl(baseUrl, "models"))
+            .addHeader("Authorization", "Bearer $apiKey")
+            .addHeader("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val data = JSONObject(body).optJSONArray("data") ?: JSONArray()
+            val ids = LinkedHashSet<String>()
+            for (i in 0 until data.length()) {
+                val id = data.optJSONObject(i)?.optString("id").orEmpty()
+                if (id.isNotBlank()) ids.add(id)
+            }
+            ids.sorted()
+        }
+    }
 
     // ---------------------------------------------------------------- OpenAI
 

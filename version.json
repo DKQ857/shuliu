@@ -1,7 +1,7 @@
 {
-  "versionCode": 24,
-  "versionName": "2.6.7",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.7/Shuliu-v2.6.7.apk",
+  "versionCode": 25,
+  "versionName": "2.6.8",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.8/Shuliu-v2.6.8.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "开场动态 logo 优化：视频背景归一化为纯白、去除淡紫投影，与纯白页面完全融合；播放结束保留占位，标题与输入框不再跳动。"
+  "notes": "开场动态 logo 改为纯代码绘制（光晕、涟漪、环绕光点），不再依赖视频渲染；输入框与页面统一为纯白，去除淡青色块与青色描边。"
 }
