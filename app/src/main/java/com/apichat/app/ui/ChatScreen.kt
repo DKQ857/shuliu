@@ -474,6 +474,8 @@ private fun WelcomeContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(8.dp))
+        LogoIntroVideo(size = 170.dp)
+        Spacer(Modifier.height(4.dp))
         Text(
             text = if (isVideoModel) "描述一下你想生成的视频" else "有什么可以帮你的？",
             style = MaterialTheme.typography.headlineMedium,

@@ -61,36 +61,6 @@ fun SettingsScreen(
     var maxTokensText by remember { mutableStateOf(settings.maxTokens.toString()) }
     var systemPrompt by remember { mutableStateOf(settings.systemPrompt) }
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val pickBackground = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) {
-                runCatching {
-                    val dir = File(context.filesDir, "backgrounds").apply { mkdirs() }
-                    val file = File(dir, "bg_${System.currentTimeMillis()}.jpg")
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        file.outputStream().use { output -> input.copyTo(output) }
-                    } ?: return@runCatching null
-                    file.absolutePath
-                }.getOrNull()
-            }
-            if (saved != null) {
-                val old = settings.backgroundImagePath
-                if (old.isNotBlank() && old != saved) {
-                    withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
-                }
-                settings.updateBackgroundImage(saved)
-                settings.updateBackgroundMode(SettingsStore.BG_CUSTOM)
-            } else {
-                Toast.makeText(context, "读取图片失败", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = { PageTopBar(title = "设置", onBack = onBack) }
@@ -126,52 +96,6 @@ fun SettingsScreen(
                         selected = settings.themeMode == SettingsStore.THEME_DARK,
                         onClick = { settings.updateThemeMode(SettingsStore.THEME_DARK) }
                     )
-                }
-
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(Modifier.height(16.dp))
-
-                Text(
-                    text = "页面背景",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeChip(
-                        label = "纯白",
-                        selected = settings.backgroundMode == SettingsStore.BG_WHITE,
-                        onClick = { settings.updateBackgroundMode(SettingsStore.BG_WHITE) }
-                    )
-                    ThemeChip(
-                        label = "青绿粒子",
-                        selected = settings.backgroundMode == SettingsStore.BG_NEBULA,
-                        onClick = { settings.updateBackgroundMode(SettingsStore.BG_NEBULA) }
-                    )
-                    ThemeChip(
-                        label = "自定义",
-                        selected = settings.backgroundMode == SettingsStore.BG_CUSTOM,
-                        onClick = {
-                            if (settings.backgroundImagePath.isBlank()) {
-                                pickBackground.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            } else {
-                                settings.updateBackgroundMode(SettingsStore.BG_CUSTOM)
-                            }
-                        }
-                    )
-                }
-                if (settings.backgroundMode == SettingsStore.BG_CUSTOM) {
-                    Spacer(Modifier.height(6.dp))
-                    TextButton(onClick = {
-                        pickBackground.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }) {
-                        Text("更换背景图片")
-                    }
                 }
             }
 

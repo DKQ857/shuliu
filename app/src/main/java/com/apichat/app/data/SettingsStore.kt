@@ -21,14 +21,6 @@ class SettingsStore(context: Context) {
     var systemPrompt by mutableStateOf(prefs.getString(KEY_SYSTEM_PROMPT, "") ?: "")
         private set
 
-    /** 页面背景：纯白 / 青绿粒子 / 自定义图片 */
-    var backgroundMode by mutableStateOf(prefs.getString(KEY_BACKGROUND_MODE, BG_WHITE) ?: BG_WHITE)
-        private set
-
-    /** 自定义背景图的本地路径 */
-    var backgroundImagePath by mutableStateOf(prefs.getString(KEY_BACKGROUND_IMAGE, "") ?: "")
-        private set
-
     /** 星云记忆总开关 */
     var memoryEnabled by mutableStateOf(prefs.getBoolean(KEY_MEMORY_ENABLED, true))
         private set
@@ -84,16 +76,6 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_SYSTEM_PROMPT, value).apply()
     }
 
-    fun updateBackgroundMode(value: String) {
-        backgroundMode = value
-        prefs.edit().putString(KEY_BACKGROUND_MODE, value).apply()
-    }
-
-    fun updateBackgroundImage(path: String) {
-        backgroundImagePath = path
-        prefs.edit().putString(KEY_BACKGROUND_IMAGE, path).apply()
-    }
-
     fun updateMemoryEnabled(value: Boolean) {
         memoryEnabled = value
         prefs.edit().putBoolean(KEY_MEMORY_ENABLED, value).apply()
@@ -127,13 +109,6 @@ class SettingsStore(context: Context) {
         const val THEME_SYSTEM = "system"
         const val THEME_LIGHT = "light"
         const val THEME_DARK = "dark"
-
-        const val BG_WHITE = "white"
-        const val BG_NEBULA = "nebula"
-        const val BG_CUSTOM = "custom"
-
-        private const val KEY_BACKGROUND_MODE = "background_mode"
-        private const val KEY_BACKGROUND_IMAGE = "background_image"
 
         private const val KEY_THEME = "theme_mode"
         private const val KEY_TEMPERATURE = "temperature"
