@@ -46,6 +46,9 @@ interface ChatDao {
     @Query("DELETE FROM messages WHERE conversationId = :conversationId AND role = 'assistant'")
     suspend fun deleteAssistantMessages(conversationId: Long)
 
+    @Query("DELETE FROM messages WHERE conversationId = :conversationId AND id > :afterId AND role = 'assistant'")
+    suspend fun deleteAssistantMessagesAfter(conversationId: Long, afterId: Long)
+
     @Query("SELECT * FROM providers ORDER BY createdAt ASC")
     fun observeProviders(): Flow<List<Provider>>
 

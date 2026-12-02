@@ -13,12 +13,14 @@ class ChatRepository(private val dao: ChatDao) {
     suspend fun createConversation(
         title: String = "新对话",
         providerId: Long? = null,
-        model: String? = null
+        model: String? = null,
+        participants: String = ""
     ): Conversation {
         val conversation = Conversation(
             title = title,
             providerId = providerId,
             model = model,
+            participants = participants,
             createdAt = System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis()
         )
@@ -86,6 +88,10 @@ class ChatRepository(private val dao: ChatDao) {
 
     suspend fun deleteAssistantMessages(conversationId: Long) {
         dao.deleteAssistantMessages(conversationId)
+    }
+
+    suspend fun deleteAssistantMessagesAfter(conversationId: Long, afterId: Long) {
+        dao.deleteAssistantMessagesAfter(conversationId, afterId)
     }
 
     suspend fun getMessages(conversationId: Long): List<Message> =

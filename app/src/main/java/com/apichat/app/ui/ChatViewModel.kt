@@ -7,16 +7,20 @@ import androidx.lifecycle.viewModelScope
 import com.apichat.app.BuildConfig
 import com.apichat.app.api.ApiImage
 import com.apichat.app.api.ApiMessage
+import com.apichat.app.api.ApiTool
+import com.apichat.app.api.ApiToolCall
 import com.apichat.app.api.ChatApi
 import com.apichat.app.api.ChatParams
 import com.apichat.app.api.StreamEvent
 import com.apichat.app.api.VideoApi
 import com.apichat.app.api.VideoEvent
 import com.apichat.app.api.VideoRequest
+import com.apichat.app.api.WebSearch
 import com.apichat.app.data.Attachment
 import com.apichat.app.data.AttachmentStore
 import com.apichat.app.data.ChatRepository
 import com.apichat.app.data.Conversation
+import com.apichat.app.data.GroupParticipant
 import com.apichat.app.data.Memory
 import com.apichat.app.data.MemoryEngine
 import com.apichat.app.data.Message
@@ -41,6 +45,8 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 private const val KEEP_RECENT_MESSAGES = 12
@@ -100,6 +106,14 @@ class ChatViewModel(
     private val _streamingReasoning = MutableStateFlow("")
     val streamingReasoning: StateFlow<String> = _streamingReasoning.asStateFlow()
 
+    /** 正在生成回复的模型名，群聊时逐个切换 */
+    private val _streamingModel = MutableStateFlow("")
+    val streamingModel: StateFlow<String> = _streamingModel.asStateFlow()
+
+    /** 联网搜索等临时状态提示 */
+    private val _streamingStatus = MutableStateFlow("")
+    val streamingStatus: StateFlow<String> = _streamingStatus.asStateFlow()
+
     private val _notice = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val notice = _notice.asSharedFlow()
 
@@ -107,6 +121,9 @@ class ChatViewModel(
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private var generationJob: Job? = null
+
+    /** 识图模型失败只提示一次，避免刷屏 */
+    private var visionWarned = false
 
     // ------------------------------------------------------------ 会话操作
 
@@ -142,6 +159,35 @@ class ChatViewModel(
         _currentId.value = null
         _input.value = ""
         _pendingAttachments.value = emptyList()
+    }
+
+    /** 创建一个把多个 AI 拉进同一会话的群聊 */
+    fun createGroupConversation(participants: List<GroupParticipant>) {
+        val list = participants.distinctBy { it.providerId to it.model }
+        if (list.size < 2) {
+            _notice.tryEmit("至少选择两个 AI 才能建群")
+            return
+        }
+        stopGeneration()
+        viewModelScope.launch {
+            val registry = providers.value
+            val names = list.mapNotNull { participant ->
+                registry.firstOrNull { it.id == participant.providerId }?.let { provider ->
+                    val brand = brandOf(participant.model).label
+                    if (brand == participant.model) participant.model else brand
+                }
+            }
+            val title = names.distinct().take(3).joinToString("·").ifBlank { "多 AI" }
+            val created = repository.createConversation(
+                title = "群聊 $title",
+                providerId = list.first().providerId,
+                model = list.first().model,
+                participants = GroupParticipant.encode(list)
+            )
+            _currentId.value = created.id
+            _input.value = ""
+            _pendingAttachments.value = emptyList()
+        }
     }
 
     fun selectConversation(id: Long) {
@@ -205,9 +251,15 @@ class ChatViewModel(
         viewModelScope.launch {
             val all = repository.getMessages(id)
             if (all.none { it.role == "user" }) return@launch
-            val last = all.lastOrNull()
-            if (last != null && last.role == "assistant") {
-                repository.deleteMessage(last.id)
+            val conversation = repository.getConversation(id)
+            if (conversation?.isGroup == true) {
+                val lastUser = all.lastOrNull { it.role == "user" } ?: return@launch
+                repository.deleteAssistantMessagesAfter(id, lastUser.id)
+            } else {
+                val last = all.lastOrNull()
+                if (last != null && last.role == "assistant") {
+                    repository.deleteMessage(last.id)
+                }
             }
             startGeneration(id)
         }
@@ -236,6 +288,10 @@ class ChatViewModel(
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
             val conversation = repository.getConversation(conversationId) ?: return@launch
+            if (conversation.isGroup) {
+                startGroupGeneration(conversationId, conversation, conversation.participantList)
+                return@launch
+            }
             val provider = resolveProvider(conversation)
             if (provider == null) {
                 _notice.tryEmit("请先在“供应商管理”中添加一个 API 供应商")
@@ -259,6 +315,8 @@ class ChatViewModel(
             _isStreaming.value = true
             _streamingText.value = ""
             _streamingReasoning.value = ""
+            _streamingModel.value = model
+            _streamingStatus.value = ""
             var failure: String? = null
             var cancelled = false
 
@@ -298,6 +356,7 @@ class ChatViewModel(
                     }
                 }
 
+                val (tools, toolExecutor) = searchConfig()
                 val params = ChatParams(
                     model = model,
                     messages = history,
@@ -306,15 +365,24 @@ class ChatViewModel(
                         .joinToString("\n\n"),
                     temperature = settings.temperature,
                     maxTokens = settings.maxTokens,
-                    reasoningEffort = settings.reasoningEffort
+                    reasoningEffort = settings.reasoningEffort,
+                    tools = tools,
+                    executeTool = toolExecutor
                 )
                 var retried = false
                 while (true) {
                     var retry = false
                     ChatApi.stream(provider, params).collect { event ->
                         when (event) {
-                            is StreamEvent.Delta -> _streamingText.value += event.text
-                            is StreamEvent.Reasoning -> _streamingReasoning.value += event.text
+                            is StreamEvent.Delta -> {
+                                _streamingStatus.value = ""
+                                _streamingText.value += event.text
+                            }
+                            is StreamEvent.Reasoning -> {
+                                _streamingStatus.value = ""
+                                _streamingReasoning.value += event.text
+                            }
+                            is StreamEvent.Status -> _streamingStatus.value = event.text
                             is StreamEvent.Failed -> {
                                 failure = event.message
                                 retry = event.retryable && !retried && _streamingText.value.isBlank()
@@ -357,6 +425,8 @@ class ChatViewModel(
                     _isStreaming.value = false
                     _streamingText.value = ""
                     _streamingReasoning.value = ""
+                    _streamingModel.value = ""
+                    _streamingStatus.value = ""
 
                     if (!cancelled && failure == null && content.isNotBlank()) {
                         val reply = content
@@ -392,12 +462,157 @@ class ChatViewModel(
     }
 
     /**
+     * 群聊：按建群时的成员顺序，逐个模型生成回复。
+     * 每个成员都能看到之前成员的发言，最后按各自模型名落库。
+     */
+    private suspend fun startGroupGeneration(
+        conversationId: Long,
+        conversation: Conversation,
+        participants: List<GroupParticipant>
+    ) {
+        val registry = providers.value
+        val targets = participants.mapNotNull { participant ->
+            val provider = registry.firstOrNull { it.id == participant.providerId }
+                ?: return@mapNotNull null
+            if (provider.apiKey.isBlank() || provider.isVideo) return@mapNotNull null
+            val model = participant.model
+                .takeIf { it in provider.modelList }
+                ?: provider.modelList.firstOrNull().orEmpty()
+            if (model.isBlank()) return@mapNotNull null
+            provider to model
+        }.distinctBy { it.first.id to it.second }
+
+        if (targets.isEmpty()) {
+            _notice.tryEmit("群聊成员均不可用，请检查供应商配置")
+            return
+        }
+
+        _isStreaming.value = true
+        var cancelled = false
+        var lastFailure: String? = null
+
+        try {
+            targets.forEach { (provider, model) ->
+                _streamingModel.value = model
+                _streamingText.value = ""
+                _streamingReasoning.value = ""
+                _streamingStatus.value = ""
+                var failure: String? = null
+
+                try {
+                    val allMessages = withContext(Dispatchers.IO) {
+                        repository.getMessages(conversationId)
+                            .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
+                    }
+                    val history = withContext(Dispatchers.IO) {
+                        buildHistory(allMessages, conversation.summarizedUpTo, speakerNames = true)
+                    }
+                    val (tools, toolExecutor) = searchConfig()
+                    val params = ChatParams(
+                        model = model,
+                        messages = history,
+                        systemPrompt = listOf(
+                            settings.systemPrompt,
+                            conversation.summary.takeIf { it.isNotBlank() }
+                                ?.let { "【对话历史摘要】$it" }
+                                .orEmpty(),
+                            "你叫「$model」，正在一个多 AI 群聊中。请直接以你自己的身份回答，" +
+                                "不要替其他成员发言，也不要模仿他人。"
+                        ).filter { it.isNotBlank() }.joinToString("\n\n"),
+                        temperature = settings.temperature,
+                        maxTokens = settings.maxTokens,
+                        reasoningEffort = settings.reasoningEffort,
+                        tools = tools,
+                        executeTool = toolExecutor
+                    )
+
+                    var retried = false
+                    while (true) {
+                        var retry = false
+                        ChatApi.stream(provider, params).collect { event ->
+                            when (event) {
+                                is StreamEvent.Delta -> {
+                                    _streamingStatus.value = ""
+                                    _streamingText.value += event.text
+                                }
+                                is StreamEvent.Reasoning -> {
+                                    _streamingStatus.value = ""
+                                    _streamingReasoning.value += event.text
+                                }
+                                is StreamEvent.Status -> _streamingStatus.value = event.text
+                                is StreamEvent.Failed -> {
+                                    failure = event.message
+                                    retry = event.retryable && !retried && _streamingText.value.isBlank()
+                                }
+                                StreamEvent.Completed -> Unit
+                            }
+                        }
+                        if (!retry) break
+                        retried = true
+                        failure = null
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                    }
+                    if (failure == null && _streamingText.value.isBlank() &&
+                        _streamingReasoning.value.isNotBlank()
+                    ) {
+                        failure = "模型只返回了思考过程，可能已用完输出额度；请调大最大输出 tokens 或降低推理等级"
+                    }
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                } catch (e: Exception) {
+                    failure = e.message ?: "发生未知错误"
+                } finally {
+                    withContext(NonCancellable) {
+                        val content = _streamingText.value
+                        val reasoning = _streamingReasoning.value
+                        val error = failure.takeIf { !cancelled }
+                        val savedContent = content.ifBlank { error.orEmpty() }
+                        if (savedContent.isNotBlank() || reasoning.isNotBlank()) {
+                            repository.addMessage(
+                                conversationId,
+                                "assistant",
+                                savedContent,
+                                reasoning,
+                                isError = error != null,
+                                model = model
+                            )
+                        }
+                        repository.touch(conversationId)
+                    }
+                    if (failure != null) lastFailure = failure
+                }
+            }
+        } finally {
+            withContext(NonCancellable) {
+                _isStreaming.value = false
+                _streamingText.value = ""
+                _streamingReasoning.value = ""
+                _streamingModel.value = ""
+                _streamingStatus.value = ""
+            }
+        }
+
+        if (!cancelled) {
+            lastFailure?.let { _notice.tryEmit(it) }
+            viewModelScope.launch(Dispatchers.IO) {
+                runCatching { generateImageDigests(conversationId, targets.first().first, targets.first().second) }
+            }
+        }
+    }
+
+    /**
      * 省 token 的历史构建：
      * 1. 只保留最近 12 条，更早的消息压成一段摘要；
      * 2. 只有最新一条用户消息里的图片会真的发送原图；
      * 3. 旧图片仅在话题与图片相关时注入已生成的文字描述，否则完全不注入。
      */
-    private fun buildHistory(all: List<Message>, summarizedUpTo: Long): List<ApiMessage> {
+    private fun buildHistory(
+        all: List<Message>,
+        summarizedUpTo: Long,
+        speakerNames: Boolean = false
+    ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
         // 已并入摘要的消息不再发送
@@ -415,7 +630,13 @@ class ChatViewModel(
 
         if (older.isNotEmpty()) {
             val digest = older.joinToString("\n") { message ->
-                val who = if (message.role == "user") "用户" else "助手"
+                val who = if (message.role == "user") {
+                    "用户"
+                } else if (speakerNames && message.model.isNotBlank()) {
+                    message.model
+                } else {
+                    "助手"
+                }
                 "$who：${message.content.replace('\n', ' ').trim().take(120)}"
             }.take(2_000)
             if (digest.isNotBlank()) {
@@ -481,8 +702,13 @@ class ChatViewModel(
                 attachment
             } else {
                 val base64 = AttachmentStore.readBase64(attachment) ?: return@map attachment
-                val caption = describeImage(provider, model, attachment, base64)
+                val (visionProvider, visionModelName) = resolveVisionTarget(provider, model)
+                val caption = describeImage(visionProvider, visionModelName, attachment, base64)
                 if (caption.isBlank()) {
+                    if (settings.visionModel.isNotBlank() && !visionWarned) {
+                        visionWarned = true
+                        _notice.tryEmit("图片描述生成失败，请检查「图像理解」模型配置")
+                    }
                     attachment
                 } else {
                     changed = true
@@ -493,6 +719,16 @@ class ChatViewModel(
         if (changed) {
             repository.updateMessage(message.copy(attachments = Attachment.encode(updated)))
         }
+    }
+
+    /** 识图模型：设置里指定了就用它，否则回退当前会话的模型 */
+    private fun resolveVisionTarget(provider: Provider, model: String): Pair<Provider, String> {
+        val visionModel = settings.visionModel.trim()
+        if (visionModel.isBlank()) return provider to model
+        val target = settings.visionProviderId
+            ?.let { id -> providers.value.firstOrNull { it.id == id } }
+            ?: provider
+        return target to visionModel
     }
 
     private suspend fun describeImage(
@@ -840,6 +1076,46 @@ class ChatViewModel(
     }
 
     // ------------------------------------------------------------ 模型选择
+
+    /**
+     * 联网搜索工具：开启且填写了搜索 Key 时，向模型暴露 web_search 工具，
+     * 由模型自行决定是否搜索、搜索什么。
+     */
+    private fun searchConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        if (!settings.webSearchEnabled) return emptyList<ApiTool>() to null
+        val apiKey = settings.searchApiKey.trim()
+        if (apiKey.isBlank()) return emptyList<ApiTool>() to null
+
+        val tool = ApiTool(
+            name = "web_search",
+            description = "联网搜索网页，获取实时信息、新闻和最新数据。当问题涉及近期事件、" +
+                "实时数据或你不确定的事实时，先调用它再回答。",
+            parameters = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("query", JSONObject().apply {
+                        put("type", "string")
+                        put("description", "搜索关键词，尽量简短准确")
+                    })
+                })
+                put("required", JSONArray().put("query"))
+            }
+        )
+        val provider = if (settings.searchProvider == SettingsStore.SEARCH_TAVILY) {
+            WebSearch.PROVIDER_TAVILY
+        } else {
+            WebSearch.PROVIDER_BOCHA
+        }
+        val executor: suspend (ApiToolCall) -> String = { call ->
+            val query = runCatching { JSONObject(call.arguments).optString("query") }
+                .getOrNull()
+                ?.trim()
+                .orEmpty()
+                .ifBlank { call.arguments }
+            WebSearch.search(provider, apiKey, query)
+        }
+        return listOf(tool) to executor
+    }
 
     fun activeModel(conversation: Conversation?): Pair<Provider, String>? {
         val list = providers.value

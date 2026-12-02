@@ -3,6 +3,8 @@ package com.apichat.app.data
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** 会话 */
 @Entity(tableName = "conversations")
@@ -15,9 +17,55 @@ data class Conversation(
     val summary: String = "",
     /** 已经并入摘要的最后一条消息 id */
     val summarizedUpTo: Long = 0,
+    /** 群聊成员 JSON；成员数 >= 2 时按群聊处理 */
+    val participants: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
-)
+) {
+    val participantList: List<GroupParticipant>
+        get() = GroupParticipant.decode(participants)
+
+    val isGroup: Boolean
+        get() = participantList.size >= 2
+}
+
+/** 群聊成员：一个供应商下的一个模型 */
+data class GroupParticipant(
+    val providerId: Long,
+    val model: String
+) {
+    companion object {
+        fun encode(list: List<GroupParticipant>): String {
+            if (list.isEmpty()) return ""
+            val array = JSONArray()
+            list.forEach { item ->
+                array.put(
+                    JSONObject()
+                        .put("providerId", item.providerId)
+                        .put("model", item.model)
+                )
+            }
+            return array.toString()
+        }
+
+        fun decode(raw: String): List<GroupParticipant> {
+            if (raw.isBlank()) return emptyList()
+            return runCatching {
+                val array = JSONArray(raw)
+                (0 until array.length()).mapNotNull { index ->
+                    val obj = array.optJSONObject(index) ?: return@mapNotNull null
+                    val providerId = obj.optLong("providerId", -1)
+                    val model = obj.optString("model").trim()
+                    if (providerId <= 0 || model.isEmpty()) {
+                        null
+                    } else {
+                        GroupParticipant(providerId, model)
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+}
 
 /** 消息 */
 @Entity(

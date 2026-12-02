@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -69,7 +70,8 @@ fun ConversationDrawer(
     onRename: (Long, String) -> Unit,
     onOpenProviders: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenMemory: () -> Unit
+    onOpenMemory: () -> Unit,
+    onNewGroup: () -> Unit
 ) {
     var renaming by remember { mutableStateOf<Conversation?>(null) }
     var deleting by remember { mutableStateOf<Conversation?>(null) }
@@ -250,6 +252,11 @@ fun ConversationDrawer(
 
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 DrawerAction(
+                    icon = Icons.Outlined.Groups,
+                    label = "新建群聊",
+                    onClick = onNewGroup
+                )
+                DrawerAction(
                     icon = Icons.Outlined.Dns,
                     label = "供应商管理",
                     onClick = onOpenProviders
@@ -352,7 +359,11 @@ private fun ConversationRow(
             )
             Spacer(Modifier.width(7.dp))
             Icon(
-                imageVector = Icons.Outlined.ChatBubbleOutline,
+                imageVector = if (conversation.isGroup) {
+                    Icons.Outlined.Groups
+                } else {
+                    Icons.Outlined.ChatBubbleOutline
+                },
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

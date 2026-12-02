@@ -1,7 +1,7 @@
 {
-  "versionCode": 25,
-  "versionName": "2.6.8",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.6.8/Shuliu-v2.6.8.apk",
+  "versionCode": 26,
+  "versionName": "2.7.0",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.0/Shuliu-v2.7.0.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "开场 logo 改为纯代码绘制；新增回复等待星云动画，思考过程出现时自动隐藏；星云记忆默认星图，新增分类筛选、核心星、重要度配色与 3D 效果；供应商模型支持一键自动获取；图片上传上限提升到 9 张；版本号动态读取。"
+  "notes": "新增群聊：可把多个 AI 拉进同一会话，按顺序依次回复，每条标注来源模型；新增联网搜索工具调用，模型可自行搜索实时信息（支持博查 / Tavily，设置中填写 Key 即可）；数据库升级到 v7 并保留旧数据。"
 }

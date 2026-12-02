@@ -89,6 +89,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -143,6 +144,8 @@ fun ChatScreen(
     val isStreaming by viewModel.isStreaming.collectAsStateWithLifecycle()
     val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
     val streamingReasoning by viewModel.streamingReasoning.collectAsStateWithLifecycle()
+    val streamingModel by viewModel.streamingModel.collectAsStateWithLifecycle()
+    val streamingStatus by viewModel.streamingStatus.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val attachments by viewModel.pendingAttachments.collectAsStateWithLifecycle()
 
@@ -156,14 +159,20 @@ fun ChatScreen(
         viewModel.activeModel(currentConversation)
     }
     val isVideoModel = activeModel?.first?.isVideo == true
+    val isGroup = currentConversation?.isGroup == true
+    val groupCount = currentConversation?.participantList?.size ?: 0
     var justSent by remember(currentConversation?.id) { mutableStateOf(false) }
     val showWelcome = !justSent && !isStreaming &&
         messages.isEmpty() && streamingText.isEmpty() && streamingReasoning.isEmpty()
 
     val effort = viewModel.settings.reasoningEffort
-    val modelLabel = activeModel?.let {
-        it.second + if (effort.isNotBlank()) " · $effort" else ""
-    } ?: "选择模型"
+    val modelLabel = if (isGroup) {
+        "群聊 · $groupCount 个 AI"
+    } else {
+        activeModel?.let {
+            it.second + if (effort.isNotBlank()) " · $effort" else ""
+        } ?: "选择模型"
+    }
 
     LaunchedEffect(Unit) {
         viewModel.notice.collect { snackbarHostState.showSnackbar(it) }
@@ -250,10 +259,12 @@ fun ChatScreen(
             modelLabel = modelLabel,
             modelName = activeModel?.second.orEmpty(),
             onModelClick = {
-                if (providers.isEmpty()) {
-                    onOpenProviders()
-                } else {
-                    showModelSheet = true
+                when {
+                    isGroup -> scope.launch {
+                        snackbarHostState.showSnackbar("群聊成员在新建群聊时选择")
+                    }
+                    providers.isEmpty() -> onOpenProviders()
+                    else -> showModelSheet = true
                 }
             },
             onInputChange = viewModel::updateInput,
@@ -305,6 +316,14 @@ fun ChatScreen(
                         WelcomeContent(
                             active = activeModel,
                             isVideoModel = isVideoModel,
+                            subtitle = if (isGroup) {
+                                "群聊成员：" +
+                                    currentConversation?.participantList
+                                        ?.joinToString("、") { it.model }
+                                        .orEmpty()
+                            } else {
+                                null
+                            },
                             inputSlot = inputBar
                         )
                     }
@@ -314,9 +333,11 @@ fun ChatScreen(
                     messages = messages,
                     streamingText = streamingText,
                     streamingReasoning = streamingReasoning,
-                    streamingModel = activeModel?.second.orEmpty(),
+                    streamingModel = streamingModel,
+                    streamingStatus = streamingStatus,
                     isStreaming = isStreaming,
                     suppressStreaming = isVideoModel,
+                    isGroup = isGroup,
                     onRegenerate = viewModel::regenerate
                 )
             }
@@ -470,6 +491,7 @@ private fun ChatTopBar(
 private fun WelcomeContent(
     active: Pair<Provider, String>?,
     isVideoModel: Boolean,
+    subtitle: String? = null,
     inputSlot: @Composable () -> Unit = {}
 ) {
     Column(
@@ -488,7 +510,8 @@ private fun WelcomeContent(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = active?.let { "当前模型 ${it.first.name} · ${it.second}" } ?: "请先在供应商管理中配置 API",
+            text = subtitle ?: active?.let { "当前模型 ${it.first.name} · ${it.second}" }
+                ?: "请先在供应商管理中配置 API",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -507,21 +530,29 @@ private fun MessageList(
     streamingText: String,
     streamingReasoning: String,
     streamingModel: String,
+    streamingStatus: String,
     isStreaming: Boolean,
     suppressStreaming: Boolean,
+    isGroup: Boolean,
     onRegenerate: () -> Unit
 ) {
     val listState = rememberLazyListState()
     val showStreaming = !suppressStreaming &&
         (isStreaming || streamingText.isNotEmpty() || streamingReasoning.isNotEmpty())
 
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            last == null || (last.index >= info.totalItemsCount - 1 &&
+                last.offset + last.size >= info.viewportEndOffset - 48)
+        }
+    }
+
     LaunchedEffect(messages.size, streamingText.length, streamingReasoning.length) {
         if (messages.isEmpty() && !showStreaming) return@LaunchedEffect
-        val total = listState.layoutInfo.totalItemsCount
-        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (total == 0 || lastVisible >= total - 3) {
-            listState.scrollToItem(Int.MAX_VALUE)
-        }
+        // 用户上滑查看历史时不再强制拉回底部，滑回底部后自动恢复跟随
+        if (atBottom) listState.scrollToItem(Int.MAX_VALUE)
     }
 
     LazyColumn(
@@ -535,6 +566,7 @@ private fun MessageList(
                 message = message,
                 isLastAssistant = message.role == "assistant" &&
                     message.id == messages.lastOrNull { it.role == "assistant" }?.id,
+                showModelName = isGroup,
                 onRegenerate = onRegenerate
             )
         }
@@ -543,7 +575,9 @@ private fun MessageList(
                 StreamingMessage(
                     text = streamingText,
                     reasoning = streamingReasoning,
-                    model = streamingModel
+                    model = streamingModel,
+                    status = streamingStatus,
+                    showModelName = isGroup
                 )
             }
         }
@@ -554,6 +588,7 @@ private fun MessageList(
 private fun MessageItem(
     message: Message,
     isLastAssistant: Boolean,
+    showModelName: Boolean,
     onRegenerate: () -> Unit
 ) {
     val context = LocalContext.current
@@ -643,6 +678,10 @@ private fun MessageItem(
         ProviderAvatar(model = message.model, size = 30.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
+            if (showModelName && message.model.isNotBlank()) {
+                ModelNameLabel(model = message.model)
+                Spacer(Modifier.height(4.dp))
+            }
             if (message.reasoning.isNotBlank()) {
                 ReasoningBlock(text = message.reasoning, streaming = false)
                 Spacer(Modifier.height(8.dp))
@@ -803,11 +842,41 @@ private fun openInBrowser(context: android.content.Context, url: String) {
 }
 
 @Composable
-private fun StreamingMessage(text: String, reasoning: String, model: String) {
+private fun ModelNameLabel(model: String) {
+    val brand = brandOf(model).label
+    Text(
+        text = if (brand == model) brand else "$brand · $model",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
+private fun StreamingMessage(
+    text: String,
+    reasoning: String,
+    model: String,
+    status: String = "",
+    showModelName: Boolean = false
+) {
     Row(modifier = Modifier.fillMaxWidth()) {
         ProviderAvatar(model = model, size = 30.dp)
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
+            if (showModelName && model.isNotBlank()) {
+                ModelNameLabel(model = model)
+                Spacer(Modifier.height(4.dp))
+            }
+            if (status.isNotBlank()) {
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.height(6.dp))
+            }
             if (reasoning.isNotBlank()) {
                 ReasoningBlock(text = reasoning, streaming = true)
                 if (text.isNotBlank()) Spacer(Modifier.height(8.dp))

@@ -44,6 +44,22 @@ class SettingsStore(context: Context) {
     var defaultModel by mutableStateOf(prefs.getString(KEY_DEFAULT_MODEL, "") ?: "")
         private set
 
+    /** 可选的图像理解模型：用于给图片生成文字描述，未配置时跟随当前模型 */
+    var visionProviderId by mutableStateOf(
+        prefs.getLong(KEY_VISION_PROVIDER, -1L).takeIf { it > 0 }
+    )
+        private set
+    var visionModel by mutableStateOf(prefs.getString(KEY_VISION_MODEL, "") ?: "")
+        private set
+
+    /** 联网搜索：允许模型自行调用搜索工具 */
+    var webSearchEnabled by mutableStateOf(prefs.getBoolean(KEY_WEB_SEARCH, false))
+        private set
+    var searchProvider by mutableStateOf(prefs.getString(KEY_SEARCH_PROVIDER, SEARCH_BOCHA) ?: SEARCH_BOCHA)
+        private set
+    var searchApiKey by mutableStateOf(prefs.getString(KEY_SEARCH_API_KEY, "") ?: "")
+        private set
+
     val isSeeded: Boolean
         get() = prefs.getBoolean(KEY_SEEDED, false)
 
@@ -105,10 +121,37 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    fun updateVisionModel(providerId: Long?, model: String) {
+        visionProviderId = providerId
+        visionModel = model
+        prefs.edit()
+            .putLong(KEY_VISION_PROVIDER, providerId ?: -1L)
+            .putString(KEY_VISION_MODEL, model)
+            .apply()
+    }
+
+    fun updateWebSearchEnabled(value: Boolean) {
+        webSearchEnabled = value
+        prefs.edit().putBoolean(KEY_WEB_SEARCH, value).apply()
+    }
+
+    fun updateSearchProvider(value: String) {
+        searchProvider = value
+        prefs.edit().putString(KEY_SEARCH_PROVIDER, value).apply()
+    }
+
+    fun updateSearchApiKey(value: String) {
+        searchApiKey = value
+        prefs.edit().putString(KEY_SEARCH_API_KEY, value).apply()
+    }
+
     companion object {
         const val THEME_SYSTEM = "system"
         const val THEME_LIGHT = "light"
         const val THEME_DARK = "dark"
+
+        const val SEARCH_BOCHA = "bocha"
+        const val SEARCH_TAVILY = "tavily"
 
         private const val KEY_THEME = "theme_mode"
         private const val KEY_TEMPERATURE = "temperature"
@@ -117,6 +160,11 @@ class SettingsStore(context: Context) {
         private const val KEY_SYSTEM_PROMPT = "system_prompt"
         private const val KEY_DEFAULT_PROVIDER = "default_provider"
         private const val KEY_DEFAULT_MODEL = "default_model"
+        private const val KEY_VISION_PROVIDER = "vision_provider"
+        private const val KEY_VISION_MODEL = "vision_model"
+        private const val KEY_WEB_SEARCH = "web_search_enabled"
+        private const val KEY_SEARCH_PROVIDER = "search_provider"
+        private const val KEY_SEARCH_API_KEY = "search_api_key"
         private const val KEY_SEEDED = "seeded"
         private const val KEY_MEMORY_ENABLED = "memory_enabled"
         private const val KEY_MEMORY_AUTO = "memory_auto_write"

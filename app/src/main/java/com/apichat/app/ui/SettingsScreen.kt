@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,7 +41,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.BuildConfig
 import com.apichat.app.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +60,7 @@ fun SettingsScreen(
     onOpenMemory: () -> Unit = {}
 ) {
     val settings = viewModel.settings
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
 
     var temperature by remember { mutableStateOf(settings.temperature) }
     var maxTokensText by remember { mutableStateOf(settings.maxTokens.toString()) }
@@ -279,6 +283,121 @@ fun SettingsScreen(
                 TextButton(onClick = onOpenMemory, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                     Text("打开星云记忆")
                 }
+            }
+
+            SettingsSection(title = "图像理解（可选）") {
+                Text(
+                    text = "主模型看不了图片时，可指定一个支持视觉的模型为图片生成文字描述，后续追问会基于描述回答。留空则关闭。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ThemeChip(
+                        label = "关闭",
+                        selected = settings.visionModel.isBlank(),
+                        onClick = { settings.updateVisionModel(null, "") }
+                    )
+                    providers.filter { !it.isVideo }.forEach { provider ->
+                        ThemeChip(
+                            label = provider.name,
+                            selected = settings.visionProviderId == provider.id &&
+                                settings.visionModel.isNotBlank(),
+                            onClick = {
+                                settings.updateVisionModel(
+                                    provider.id,
+                                    settings.visionModel.ifBlank {
+                                        provider.modelList.firstOrNull().orEmpty()
+                                    }
+                                )
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = settings.visionModel,
+                    onValueChange = { settings.updateVisionModel(settings.visionProviderId, it) },
+                    singleLine = true,
+                    placeholder = { Text("模型名，如 glm-4v-flash") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "需填支持图像输入的模型，并使用所选供应商的 Key。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SettingsSection(title = "联网搜索") {
+                Text(
+                    text = "开启后，模型会在需要实时信息时自行调用搜索工具；搜索服务需单独申请 API Key。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "启用联网搜索",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (settings.searchApiKey.isBlank()) {
+                                "填写下方 Key 后生效"
+                            } else {
+                                "由模型决定何时搜索"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.webSearchEnabled,
+                        onCheckedChange = { settings.updateWebSearchEnabled(it) }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeChip(
+                        label = "博查",
+                        selected = settings.searchProvider == SettingsStore.SEARCH_BOCHA,
+                        onClick = { settings.updateSearchProvider(SettingsStore.SEARCH_BOCHA) }
+                    )
+                    ThemeChip(
+                        label = "Tavily",
+                        selected = settings.searchProvider == SettingsStore.SEARCH_TAVILY,
+                        onClick = { settings.updateSearchProvider(SettingsStore.SEARCH_TAVILY) }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = settings.searchApiKey,
+                    onValueChange = { settings.updateSearchApiKey(it) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    placeholder = { Text("搜索服务 API Key") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "博查：open.bochaai.com；Tavily：tavily.com。Key 仅保存在本机，搜索会消耗对应服务额度。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             SettingsSection(title = "关于") {
