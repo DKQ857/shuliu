@@ -162,7 +162,7 @@ class ChatViewModel(
     }
 
     /** 创建一个把多个 AI 拉进同一会话的群聊 */
-    fun createGroupConversation(participants: List<GroupParticipant>) {
+    fun createGroupConversation(participants: List<GroupParticipant>, name: String = "") {
         val list = participants.distinctBy { it.providerId to it.model }
         if (list.size < 2) {
             _notice.tryEmit("至少选择两个 AI 才能建群")
@@ -170,16 +170,8 @@ class ChatViewModel(
         }
         stopGeneration()
         viewModelScope.launch {
-            val registry = providers.value
-            val names = list.mapNotNull { participant ->
-                registry.firstOrNull { it.id == participant.providerId }?.let { provider ->
-                    val brand = brandOf(participant.model).label
-                    if (brand == participant.model) participant.model else brand
-                }
-            }
-            val title = names.distinct().take(3).joinToString("·").ifBlank { "多 AI" }
             val created = repository.createConversation(
-                title = "群聊 $title",
+                title = name.trim().ifBlank { groupTitle(list) },
                 providerId = list.first().providerId,
                 model = list.first().model,
                 participants = GroupParticipant.encode(list)
@@ -188,6 +180,39 @@ class ChatViewModel(
             _input.value = ""
             _pendingAttachments.value = emptyList()
         }
+    }
+
+    /** 修改当前群聊的名称、成员与各自使用的模型 */
+    fun updateGroupParticipants(participants: List<GroupParticipant>, name: String) {
+        val conversation = currentConversation.value ?: return
+        if (!conversation.isGroup) return
+        val list = participants.distinctBy { it.providerId to it.model }
+        if (list.size < 2) {
+            _notice.tryEmit("至少保留两个 AI 才能继续群聊")
+            return
+        }
+        stopGeneration()
+        viewModelScope.launch {
+            repository.updateConversation(
+                conversation.copy(
+                    title = name.trim().ifBlank { groupTitle(list) },
+                    participants = GroupParticipant.encode(list),
+                    providerId = list.first().providerId,
+                    model = list.first().model
+                )
+            )
+        }
+    }
+
+    private fun groupTitle(participants: List<GroupParticipant>): String {
+        val registry = providers.value
+        val names = participants.mapNotNull { participant ->
+            registry.firstOrNull { it.id == participant.providerId }?.let {
+                val brand = brandOf(participant.model).label
+                if (brand == participant.model) participant.model else brand
+            }
+        }
+        return "群聊 " + names.distinct().take(3).joinToString("·").ifBlank { "多 AI" }
     }
 
     fun selectConversation(id: Long) {

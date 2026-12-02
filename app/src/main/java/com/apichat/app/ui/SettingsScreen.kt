@@ -65,6 +65,8 @@ fun SettingsScreen(
     var temperature by remember { mutableStateOf(settings.temperature) }
     var maxTokensText by remember { mutableStateOf(settings.maxTokens.toString()) }
     var systemPrompt by remember { mutableStateOf(settings.systemPrompt) }
+    var searchKeyDraft by remember { mutableStateOf("") }
+    var editingSearchKey by remember { mutableStateOf(settings.searchApiKey.isBlank()) }
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -382,16 +384,61 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = settings.searchApiKey,
-                    onValueChange = { settings.updateSearchApiKey(it) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    placeholder = { Text("搜索服务 API Key") },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (editingSearchKey) {
+                    OutlinedTextField(
+                        value = searchKeyDraft,
+                        onValueChange = { searchKeyDraft = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        placeholder = { Text("粘贴搜索服务 API Key") },
+                        trailingIcon = {
+                            TextButton(
+                                onClick = {
+                                    val clean = searchKeyDraft.trim()
+                                    if (clean.isNotEmpty()) {
+                                        settings.updateSearchApiKey(clean)
+                                        searchKeyDraft = ""
+                                        editingSearchKey = false
+                                    }
+                                },
+                                enabled = searchKeyDraft.isNotBlank()
+                            ) {
+                                Text("保存")
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 14.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "API Key 已保存",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = { editingSearchKey = true }) {
+                                Text("更换")
+                            }
+                            TextButton(onClick = {
+                                settings.updateSearchApiKey("")
+                                searchKeyDraft = ""
+                                editingSearchKey = true
+                            }) {
+                                Text("清除", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = "博查：open.bochaai.com；Tavily：tavily.com。Key 仅保存在本机，搜索会消耗对应服务额度。",

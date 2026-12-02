@@ -136,7 +136,8 @@ import java.io.File
 fun ChatScreen(
     viewModel: ChatViewModel,
     onOpenDrawer: () -> Unit,
-    onOpenProviders: () -> Unit = {}
+    onOpenProviders: () -> Unit = {},
+    onEditGroup: () -> Unit = {}
 ) {
     val currentConversation by viewModel.currentConversation.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -260,9 +261,7 @@ fun ChatScreen(
             modelName = activeModel?.second.orEmpty(),
             onModelClick = {
                 when {
-                    isGroup -> scope.launch {
-                        snackbarHostState.showSnackbar("群聊成员在新建群聊时选择")
-                    }
+                    isGroup -> onEditGroup()
                     providers.isEmpty() -> onOpenProviders()
                     else -> showModelSheet = true
                 }

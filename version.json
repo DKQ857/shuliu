@@ -1,7 +1,7 @@
 {
-  "versionCode": 26,
-  "versionName": "2.7.0",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.0/Shuliu-v2.7.0.apk",
+  "versionCode": 27,
+  "versionName": "2.7.1",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.1/Shuliu-v2.7.1.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增群聊：可把多个 AI 拉进同一会话，按顺序依次回复，每条标注来源模型；新增联网搜索工具调用，模型可自行搜索实时信息（支持博查 / Tavily，设置中填写 Key 即可）；数据库升级到 v7 并保留旧数据。"
+  "notes": "群聊支持编辑名称、成员与各自使用的模型；会话列表用成员头像叠放显示群聊；搜索服务 Key 改为输入后点保存，保存后不再显示；补充智谱、MiniMax、文心、小米、OpenRouter 官方标志。"
 }

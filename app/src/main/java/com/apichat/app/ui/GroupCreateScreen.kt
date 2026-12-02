@@ -25,13 +25,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,19 +42,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apichat.app.data.Conversation
 import com.apichat.app.data.GroupParticipant
 
 @Composable
 fun GroupCreateScreen(
     viewModel: ChatViewModel,
     onBack: () -> Unit,
-    onCreated: () -> Unit
+    onCreated: () -> Unit,
+    editing: Conversation? = null
 ) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val selectable = remember(providers) {
         providers.filter { !it.isVideo && it.modelList.isNotEmpty() }
     }
-    val selected = remember { mutableStateListOf<GroupParticipant>() }
+    val selected = remember(editing?.id) {
+        mutableStateListOf<GroupParticipant>().apply {
+            editing?.participantList?.forEach { add(it) }
+        }
+    }
+    var groupName by remember(editing?.id) {
+        mutableStateOf(editing?.title.orEmpty())
+    }
 
     fun toggle(providerId: Long, model: String) {
         val index = selected.indexOfFirst { it.providerId == providerId && it.model == model }
@@ -60,7 +72,12 @@ fun GroupCreateScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { PageTopBar(title = "新建群聊", onBack = onBack) },
+        topBar = {
+            PageTopBar(
+                title = if (editing != null) "编辑群聊成员" else "新建群聊",
+                onBack = onBack
+            )
+        },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(
@@ -71,6 +88,8 @@ fun GroupCreateScreen(
                     Text(
                         text = if (selected.size >= 2) {
                             "已选 ${selected.size} 个 AI，按选择顺序依次回复"
+                        } else if (editing != null) {
+                            "至少保留两个 AI 才能继续群聊"
                         } else {
                             "至少选择两个 AI 才能建群"
                         },
@@ -80,7 +99,11 @@ fun GroupCreateScreen(
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
-                            viewModel.createGroupConversation(selected.toList())
+                            if (editing != null) {
+                                viewModel.updateGroupParticipants(selected.toList(), groupName)
+                            } else {
+                                viewModel.createGroupConversation(selected.toList(), groupName)
+                            }
                             onCreated()
                         },
                         enabled = selected.size >= 2,
@@ -89,7 +112,7 @@ fun GroupCreateScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text("创建群聊")
+                        Text(if (editing != null) "保存修改" else "创建群聊")
                     }
                 }
             }
@@ -127,7 +150,11 @@ fun GroupCreateScreen(
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "把多个 AI 拉进同一个群聊",
+                            text = if (editing != null) {
+                                "调整群聊成员与模型"
+                            } else {
+                                "把多个 AI 拉进同一个群聊"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -136,6 +163,16 @@ fun GroupCreateScreen(
                             text = "每个 AI 都能看到群里的完整对话，并按你选择的顺序依次回复。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = groupName,
+                            onValueChange = { groupName = it },
+                            singleLine = true,
+                            label = { Text("群聊名称") },
+                            placeholder = { Text("留空自动按成员命名") },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

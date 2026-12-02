@@ -23,6 +23,7 @@ private enum class AppScreen { Chat, Providers, Settings, Memory, GroupNew }
 fun AppRoot(viewModel: ChatViewModel) {
     var screen by remember { mutableStateOf(AppScreen.Chat) }
     var memoryFromSettings by remember { mutableStateOf(false) }
+    var groupEditId by remember { mutableStateOf<Long?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
@@ -79,6 +80,7 @@ fun AppRoot(viewModel: ChatViewModel) {
                             screen = AppScreen.Memory
                         },
                         onNewGroup = {
+                            groupEditId = null
                             scope.launch { drawerState.close() }
                             screen = AppScreen.GroupNew
                         }
@@ -88,7 +90,11 @@ fun AppRoot(viewModel: ChatViewModel) {
                 ChatScreen(
                     viewModel = viewModel,
                     onOpenDrawer = { scope.launch { drawerState.open() } },
-                    onOpenProviders = { screen = AppScreen.Providers }
+                    onOpenProviders = { screen = AppScreen.Providers },
+                    onEditGroup = {
+                        groupEditId = currentId
+                        screen = AppScreen.GroupNew
+                    }
                 )
             }
 
@@ -113,8 +119,15 @@ fun AppRoot(viewModel: ChatViewModel) {
 
             AppScreen.GroupNew -> GroupCreateScreen(
                 viewModel = viewModel,
-                onBack = { screen = AppScreen.Chat },
-                onCreated = { screen = AppScreen.Chat }
+                onBack = {
+                    groupEditId = null
+                    screen = AppScreen.Chat
+                },
+                onCreated = {
+                    groupEditId = null
+                    screen = AppScreen.Chat
+                },
+                editing = conversations.firstOrNull { it.id == groupEditId }
             )
         }
 

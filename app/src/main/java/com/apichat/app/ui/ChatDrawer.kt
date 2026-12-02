@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -358,16 +359,20 @@ private fun ConversationRow(
                     )
             )
             Spacer(Modifier.width(7.dp))
-            Icon(
-                imageVector = if (conversation.isGroup) {
-                    Icons.Outlined.Groups
-                } else {
-                    Icons.Outlined.ChatBubbleOutline
-                },
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            if (conversation.isGroup) {
+                GroupMemberAvatars(conversation)
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -423,6 +428,36 @@ private fun ConversationRow(
                         }
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 群聊用成员头像叠放显示，比通用群组图标更容易辨认 */
+@Composable
+private fun GroupMemberAvatars(conversation: Conversation) {
+    val models = remember(conversation.participants) {
+        conversation.participantList.map { it.model }.distinct().take(3)
+    }
+    if (models.isEmpty()) {
+        Icon(
+            imageVector = Icons.Outlined.Groups,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        return
+    }
+    val avatarSize = 18.dp
+    val step = 7.dp
+    Box(
+        modifier = Modifier
+            .height(avatarSize)
+            .width(avatarSize + step * (models.size - 1))
+    ) {
+        models.forEachIndexed { index, model ->
+            Box(modifier = Modifier.offset(x = step * index)) {
+                ProviderAvatar(model = model, size = avatarSize)
             }
         }
     }

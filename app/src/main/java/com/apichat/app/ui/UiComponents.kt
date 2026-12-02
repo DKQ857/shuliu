@@ -81,7 +81,16 @@ fun brandOf(model: String): ModelBrand {
         m.contains("gpt") || m.contains("openai") || m.startsWith("o1") || m.startsWith("o3") ->
             ModelBrand("OpenAI", R.drawable.ic_brand_openai, "", Color(0xFF10A37F))
         m.contains("glm") || m.contains("zhipu") || m.contains("智谱") ->
-            ModelBrand("智谱", null, "智", Color(0xFF3859FF))
+            ModelBrand("智谱", R.drawable.ic_brand_zhipu, "智", Color(0xFF3859FF))
+        m.contains("minimax") || m.contains("abab") ->
+            ModelBrand("MiniMax", R.drawable.ic_brand_minimax, "M", Color(0xFFE73562))
+        m.contains("ernie") || m.contains("wenxin") || m.contains("文心") ||
+            m.contains("baidu") || m.contains("百度") ->
+            ModelBrand("文心", R.drawable.ic_brand_baidu, "文", Color(0xFF2932E1))
+        m.contains("mimo") || m.contains("xiaomi") || m.contains("小米") ->
+            ModelBrand("小米", R.drawable.ic_brand_xiaomi, "MI", Color(0xFFFF6900))
+        m.contains("openrouter") ->
+            ModelBrand("OpenRouter", R.drawable.ic_brand_openrouter, "OR", Color(0xFF6467F2))
         else -> ModelBrand(
             label = model.ifBlank { "AI" },
             iconRes = null,
