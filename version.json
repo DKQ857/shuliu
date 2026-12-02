@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "2.7.1",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.1/Shuliu-v2.7.1.apk",
+  "versionCode": 28,
+  "versionName": "2.7.2",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.2/Shuliu-v2.7.2.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "群聊支持编辑名称、成员与各自使用的模型；会话列表用成员头像叠放显示群聊；搜索服务 Key 改为输入后点保存，保存后不再显示；补充智谱、MiniMax、文心、小米、OpenRouter 官方标志。"
+  "notes": "进入会话自动滚到底部，右下角新增一键到底按钮；群聊顶部显示名称，点击可编辑群名与成员；群聊成员支持自定义头像，默认使用官方品牌标志；供应商自动获取模型后弹出勾选面板，可搜索、多选添加，手动输入作为备选。"
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,10 +44,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -335,6 +338,8 @@ private fun ProviderEditorDialog(
     var showKey by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loadingModels by remember { mutableStateOf(false) }
+    var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showModelPicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     Dialog(
@@ -499,7 +504,8 @@ private fun ProviderEditorDialog(
                                                 if (list.isEmpty()) {
                                                     error = "接口没有返回模型"
                                                 } else {
-                                                    models = list.joinToString(",")
+                                                    fetchedModels = list.sorted()
+                                                    showModelPicker = true
                                                 }
                                             }
                                             .onFailure {
@@ -590,6 +596,22 @@ private fun ProviderEditorDialog(
             }
         }
     }
+
+    if (showModelPicker && fetchedModels.isNotEmpty()) {
+        ModelPickerDialog(
+            models = fetchedModels,
+            existing = models,
+            onDismiss = { showModelPicker = false },
+            onConfirm = { picked ->
+                val existingList = models.split(',', '\n')
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                val merged = (existingList + picked).distinct()
+                models = merged.joinToString(", ")
+                showModelPicker = false
+            }
+        )
+    }
 }
 
 @Composable
@@ -600,6 +622,98 @@ private fun FieldLabel(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun ModelPickerDialog(
+    models: List<String>,
+    existing: String,
+    onDismiss: () -> Unit,
+    onConfirm: (List<String>) -> Unit
+) {
+    val existingSet = remember(existing) {
+        existing.split(',', '\n').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+    val initial = remember(models, existingSet) { models.map { existingSet.contains(it) } }
+    val checked = remember(models) { mutableStateListOf<Boolean>(*initial.toTypedArray()) }
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(models, query) {
+        if (query.isBlank()) models.mapIndexed { i, m -> i to m }
+        else models.mapIndexed { i, m -> i to m }
+            .filter { (_, m) -> m.contains(query, ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("选择模型（${models.size} 个可用）") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("搜索模型…") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "已选 ${checked.count { it }} 个，确认后会追加到模型列表（不覆盖手动输入）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(filtered) { (index, model) ->
+                        val already = existingSet.contains(model)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { checked[index] = !checked[index] }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = checked[index],
+                                onCheckedChange = { checked[index] = it },
+                                enabled = !already
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = model,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (already) {
+                                Text(
+                                    text = "已在列表中",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val picked = models.filterIndexed { i, _ -> checked[i] }
+                    onConfirm(picked)
+                },
+                enabled = checked.any { it }
+            ) {
+                Text("添加 ${checked.count { it }} 个")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
     )
 }
 

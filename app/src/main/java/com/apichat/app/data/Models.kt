@@ -32,7 +32,9 @@ data class Conversation(
 /** 群聊成员：一个供应商下的一个模型 */
 data class GroupParticipant(
     val providerId: Long,
-    val model: String
+    val model: String,
+    /** 自定义头像本地文件路径；空则使用官方标志 */
+    val avatarPath: String = ""
 ) {
     companion object {
         fun encode(list: List<GroupParticipant>): String {
@@ -43,6 +45,11 @@ data class GroupParticipant(
                     JSONObject()
                         .put("providerId", item.providerId)
                         .put("model", item.model)
+                        .apply {
+                            if (item.avatarPath.isNotBlank()) {
+                                put("avatarPath", item.avatarPath)
+                            }
+                        }
                 )
             }
             return array.toString()
@@ -59,7 +66,11 @@ data class GroupParticipant(
                     if (providerId <= 0 || model.isEmpty()) {
                         null
                     } else {
-                        GroupParticipant(providerId, model)
+                        GroupParticipant(
+                            providerId = providerId,
+                            model = model,
+                            avatarPath = obj.optString("avatarPath", "").orEmpty()
+                        )
                     }
                 }
             }.getOrDefault(emptyList())

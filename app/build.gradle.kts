@@ -13,8 +13,8 @@ android {
         applicationId = "com.apichat.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "2.7.1"
+        versionCode = 28
+        versionName = "2.7.2"
     }
 
     buildTypes {

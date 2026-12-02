@@ -69,6 +69,7 @@ data class Attachment(
 object AttachmentStore {
 
     private const val MAX_IMAGE_EDGE = 1024
+    private const val MAX_AVATAR_EDGE = 256
     private const val MAX_TEXT_BYTES = 1_000_000L
     private const val MAX_TEXT_CHARS = 12_000
 
@@ -155,8 +156,36 @@ object AttachmentStore {
         list.forEach { runCatching { File(it.path).delete() } }
     }
 
+    /** 导入群聊成员头像，压缩到 256x256 以内并返回文件路径（失败返回 null） */
+    fun importAvatar(context: Context, uri: Uri): String? = runCatching {
+        val temp = File(context.cacheDir, "avatar_pick_${UUID.randomUUID()}")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            temp.outputStream().use { output -> input.copyTo(output) }
+        } ?: return@runCatching null
+        try {
+            val bitmap = BitmapFactory.decodeFile(temp.absolutePath) ?: return@runCatching null
+            val scaled = scaleToEdge(bitmap, MAX_AVATAR_EDGE)
+            val file = File(avatarDir(context), "avatar_${UUID.randomUUID()}.jpg")
+            file.outputStream().use { output ->
+                scaled.compress(Bitmap.CompressFormat.JPEG, 88, output)
+            }
+            if (scaled !== bitmap) scaled.recycle()
+            bitmap.recycle()
+            file.absolutePath
+        } finally {
+            temp.delete()
+        }
+    }.getOrNull()
+
+    fun deleteAvatar(path: String) {
+        runCatching { File(path).delete() }
+    }
+
     private fun dir(context: Context): File =
         File(context.filesDir, "attachments").apply { mkdirs() }
+
+    private fun avatarDir(context: Context): File =
+        File(context.filesDir, "avatars").apply { mkdirs() }
 
     private fun displayName(context: Context, uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -178,10 +207,12 @@ object AttachmentStore {
         return BitmapFactory.decodeFile(file.absolutePath, options)
     }
 
-    private fun scaleDown(bitmap: Bitmap): Bitmap {
-        val maxEdge = max(bitmap.width, bitmap.height)
-        if (maxEdge <= MAX_IMAGE_EDGE) return bitmap
-        val ratio = MAX_IMAGE_EDGE.toFloat() / maxEdge
+    private fun scaleDown(bitmap: Bitmap): Bitmap = scaleToEdge(bitmap, MAX_IMAGE_EDGE)
+
+    private fun scaleToEdge(bitmap: Bitmap, maxEdge: Int): Bitmap {
+        val edge = max(bitmap.width, bitmap.height)
+        if (edge <= maxEdge) return bitmap
+        val ratio = maxEdge.toFloat() / edge
         return Bitmap.createScaledBitmap(
             bitmap,
             (bitmap.width * ratio).toInt().coerceAtLeast(1),

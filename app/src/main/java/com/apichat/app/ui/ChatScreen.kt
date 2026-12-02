@@ -337,6 +337,7 @@ fun ChatScreen(
                     isStreaming = isStreaming,
                     suppressStreaming = isVideoModel,
                     isGroup = isGroup,
+                    conversationId = currentConversation?.id,
                     onRegenerate = viewModel::regenerate
                 )
             }
@@ -533,6 +534,7 @@ private fun MessageList(
     isStreaming: Boolean,
     suppressStreaming: Boolean,
     isGroup: Boolean,
+    conversationId: Long?,
     onRegenerate: () -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -548,36 +550,75 @@ private fun MessageList(
         }
     }
 
+    // 切换会话或首次进入时强制滚到底部
+    LaunchedEffect(conversationId) {
+        listState.animateScrollToItem(Int.MAX_VALUE)
+    }
+    // 跟随流式输出 / 新消息
     LaunchedEffect(messages.size, streamingText.length, streamingReasoning.length) {
         if (messages.isEmpty() && !showStreaming) return@LaunchedEffect
-        // 用户上滑查看历史时不再强制拉回底部，滑回底部后自动恢复跟随
         if (atBottom) listState.scrollToItem(Int.MAX_VALUE)
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        items(messages, key = { it.id }) { message ->
-            MessageItem(
-                message = message,
-                isLastAssistant = message.role == "assistant" &&
-                    message.id == messages.lastOrNull { it.role == "assistant" }?.id,
-                showModelName = isGroup,
-                onRegenerate = onRegenerate
-            )
-        }
-        if (showStreaming) {
-            item(key = "streaming") {
-                StreamingMessage(
-                    text = streamingText,
-                    reasoning = streamingReasoning,
-                    model = streamingModel,
-                    status = streamingStatus,
-                    showModelName = isGroup
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            items(messages, key = { it.id }) { message ->
+                MessageItem(
+                    message = message,
+                    isLastAssistant = message.role == "assistant" &&
+                        message.id == messages.lastOrNull { it.role == "assistant" }?.id,
+                    showModelName = isGroup,
+                    onRegenerate = onRegenerate
                 )
+            }
+            if (showStreaming) {
+                item(key = "streaming") {
+                    StreamingMessage(
+                        text = streamingText,
+                        reasoning = streamingReasoning,
+                        model = streamingModel,
+                        status = streamingStatus,
+                        showModelName = isGroup
+                    )
+                }
+            }
+        }
+
+        // 一键到底部：只有不在底部时才浮出
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !atBottom && messages.isNotEmpty(),
+            enter = androidx.compose.animation.fadeIn(tween(180)) +
+                androidx.compose.animation.slideInVertically(tween(180)) { it / 2 },
+            exit = androidx.compose.animation.fadeOut(tween(150)) +
+                androidx.compose.animation.slideOutVertically(tween(150)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 14.dp, bottom = 14.dp)
+        ) {
+            val scope = rememberCoroutineScope()
+            Surface(
+                onClick = {
+                    scope.launch { listState.animateScrollToItem(Int.MAX_VALUE) }
+                },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 4.dp,
+                border = null,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "滚动到底部",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }
