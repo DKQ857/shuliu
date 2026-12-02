@@ -75,7 +75,7 @@ fun brandOf(model: String): ModelBrand {
         m.contains("gemini") ->
             ModelBrand("Gemini", R.drawable.ic_brand_gemini, "", Color(0xFF1A73E8))
         m.contains("doubao") || m.contains("豆包") || m.contains("volc") || m.contains("火山") ->
-            ModelBrand("豆包", R.drawable.ic_brand_bytedance, "", Color(0xFF325AB4))
+            ModelBrand("豆包", R.drawable.ic_brand_doubao, "", Color(0xFF325AB4))
         m.contains("grok") || m == "x" || m.startsWith("x-") ->
             ModelBrand("Grok", R.drawable.ic_brand_x, "", Color(0xFF17171C))
         m.contains("gpt") || m.contains("openai") || m.startsWith("o1") || m.startsWith("o3") ->

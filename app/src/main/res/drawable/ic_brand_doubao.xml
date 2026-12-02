@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 豆包官方品牌色圆角底 -->
+    <path
+        android:fillColor="#FF325AB4"
+        android:pathData="M4.5,2h15c1.38,0 2.5,1.12 2.5,2.5v15c0,1.38 -1.12,2.5 -2.5,2.5h-15c-1.38,0 -2.5,-1.12 -2.5,-2.5v-15c0,-1.38 1.12,-2.5 2.5,-2.5z" />
+    <!-- 白色豆形主体（圆角胶囊，上宽下尖的水滴感） -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,5.5c-3.87,0 -6.5,2.63 -6.5,6.5c0,3.59 2.91,6.5 6.5,6.5s6.5,-2.91 6.5,-6.5c0,-1.74 -0.79,-3.31 -2.03,-4.37c-1.18,-1.02 -2.77,-1.63 -4.47,-2.16c-0.07,-0.02 -0.14,-0.04 -0.22,-0.05z" />
+    <!-- 左眼 -->
+    <path
+        android:fillColor="#FF325AB4"
+        android:pathData="M9.5,10.2a1.35,1.35 0,1 0,0 2.7a1.35,1.35 0,1 0,0 -2.7z" />
+    <!-- 右眼 -->
+    <path
+        android:fillColor="#FF325AB4"
+        android:pathData="M14.5,10.2a1.35,1.35 0,1 0,0 2.7a1.35,1.35 0,1 0,0 -2.7z" />
+</vector>
