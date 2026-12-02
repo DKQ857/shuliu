@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,7 +59,9 @@ data class ModelBrand(
     val label: String,
     val iconRes: Int?,
     val glyph: String,
-    val color: Color
+    val color: Color,
+    /** 位图图标（如豆包 3D 头像）用原色 Image 渲染，不做单色 tint */
+    val bitmap: Boolean = false
 )
 
 fun brandOf(model: String): ModelBrand {
@@ -75,7 +78,7 @@ fun brandOf(model: String): ModelBrand {
         m.contains("gemini") ->
             ModelBrand("Gemini", R.drawable.ic_brand_gemini, "", Color(0xFF1A73E8))
         m.contains("doubao") || m.contains("豆包") || m.contains("volc") || m.contains("火山") ->
-            ModelBrand("豆包", R.drawable.ic_brand_doubao, "", Color(0xFF325AB4))
+            ModelBrand("豆包", R.drawable.ic_brand_doubao, "", Color(0xFF325AB4), bitmap = true)
         m.contains("grok") || m == "x" || m.startsWith("x-") ->
             ModelBrand("Grok", R.drawable.ic_brand_x, "", Color(0xFF17171C))
         m.contains("gpt") || m.contains("openai") || m.startsWith("o1") || m.startsWith("o3") ->
@@ -112,7 +115,14 @@ fun ProviderAvatar(model: String, size: Dp = 30.dp) {
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (brand.iconRes != null) {
+        if (brand.iconRes != null && brand.bitmap) {
+            Image(
+                painter = painterResource(brand.iconRes),
+                contentDescription = brand.label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (brand.iconRes != null) {
             Icon(
                 painter = painterResource(brand.iconRes),
                 contentDescription = brand.label,
