@@ -1212,7 +1212,8 @@ private fun ChatInputBar(
                         Surface(
                             onClick = onModelClick,
                             shape = RoundedCornerShape(20.dp),
-                            color = Color.Transparent
+                            color = Color.Transparent,
+                            modifier = Modifier.weight(1f)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -1225,8 +1226,10 @@ private fun ChatInputBar(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                Spacer(Modifier.width(2.dp))
                                 Icon(
                                     imageVector = Icons.Outlined.KeyboardArrowDown,
                                     contentDescription = null,
@@ -1236,12 +1239,12 @@ private fun ChatInputBar(
                             }
                         }
 
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
 
                         when {
                             isStreaming -> FilledIconButton(
                                 onClick = onStop,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(40.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1250,12 +1253,12 @@ private fun ChatInputBar(
                                 Icon(
                                     imageVector = Icons.Filled.Stop,
                                     contentDescription = "停止生成",
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             hasContent -> FilledIconButton(
                                 onClick = onSend,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(40.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary
@@ -1264,14 +1267,14 @@ private fun ChatInputBar(
                                 Icon(
                                     imageVector = Icons.Filled.ArrowUpward,
                                     contentDescription = "发送",
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             else -> Surface(
                                 onClick = onVoice,
                                 shape = CircleShape,
                                 color = Color.Transparent,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(40.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(

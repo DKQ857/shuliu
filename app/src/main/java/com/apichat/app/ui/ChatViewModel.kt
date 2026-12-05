@@ -499,6 +499,7 @@ class ChatViewModel(
                                     }
                                 }
                             }
+                            runCatching { maybeAutoTitle(conversationId, provider, model) }
                             runCatching { maybeSummarize(conversationId, provider, model) }
                         }
                     }
@@ -946,6 +947,69 @@ class ChatViewModel(
         repository.updateConversation(
             conversation.copy(summary = summary, summarizedUpTo = older.last().id)
         )
+    }
+
+    /**
+     * 自动总结对话名称：前几轮对话结束后，让模型把内容压成一句短标题。
+     * 仅在标题仍是首条消息截断生成的默认值时替换，避免覆盖用户手动改过的名字。
+     */
+    private suspend fun maybeAutoTitle(
+        conversationId: Long,
+        provider: Provider,
+        model: String
+    ) {
+        val conversation = repository.getConversation(conversationId) ?: return
+        if (conversation.isGroup) return
+
+        val messages = repository.getMessages(conversationId)
+            .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
+        // 只在对话刚开始时尝试，避免每轮都请求
+        val assistantCount = messages.count { it.role == "assistant" }
+        if (assistantCount !in 1..2) return
+
+        val firstUser = messages.firstOrNull { it.role == "user" } ?: return
+        // 用户手动改过名字就不再自动覆盖
+        if (conversation.title != titleFrom(firstUser.content)) return
+
+        val exchange = messages.take(6).joinToString("\n") { message ->
+            val who = if (message.role == "user") "用户" else "助手"
+            "$who：${message.content.replace('\n', ' ').take(400)}"
+        }.take(2_400)
+        if (exchange.isBlank()) return
+
+        val params = ChatParams(
+            model = model,
+            messages = listOf(
+                ApiMessage(
+                    "user",
+                    "为下面的对话起一个简短标题，概括主题即可。\n" +
+                        "要求：中文不超过 12 个字（英文不超过 6 个单词），只输出标题本身，" +
+                        "不要引号、标点、序号或「标题：」前缀。\n\n$exchange"
+                )
+            ),
+            systemPrompt = "你是对话标题生成器，只输出一行标题正文。",
+            temperature = 0.3f,
+            maxTokens = 40
+        )
+        val builder = StringBuilder()
+        runCatching {
+            ChatApi.stream(provider, params).collect { event ->
+                if (event is StreamEvent.Delta) builder.append(event.text)
+            }
+        }
+        val title = builder.toString()
+            .lineSequence()
+            .firstOrNull()
+            .orEmpty()
+            .trim()
+            .trim('"', '\'', '“', '”', '「', '」', '『', '』', '《', '》', '【', '】')
+            .removePrefix("标题：")
+            .removePrefix("标题:")
+            .trim()
+        if (title.isBlank()) return
+        val finalTitle = if (title.length > 20) title.take(20) + "…" else title
+        if (finalTitle == conversation.title) return
+        repository.renameConversation(conversation, finalTitle)
     }
 
     // ------------------------------------------------------------ 应用更新

@@ -1,7 +1,7 @@
 {
-  "versionCode": 29,
-  "versionName": "2.7.3",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.3/Shuliu-v2.7.3.apk",
+  "versionCode": 30,
+  "versionName": "2.7.4",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.4/Shuliu-v2.7.4.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "发送按钮固定在输入框底部，不再随多行文字移动；重写 Markdown 渲染，支持表格（可横向滑动）、标题、有序列表、分隔线、行内代码，多余的 |、#、--- 符号不再原样露出；会话顶部显示对话名称，群聊名称可点击直接编辑；豆包等方舟思考模型正文为空时自动关闭思考重试，群聊成员无输出时也会留下可见提示。"
+  "notes": "对话名称会在前几轮后自动总结生成；修复发送按钮被过长模型名挤成细条的问题，按钮固定为 40dp；重写 Markdown 渲染：表格按内容比例分配列宽、自动换行完整显示，支持标题、有序/无序列表、分隔线、引用、行内代码、斜体与删除线，多余的 |、#、---、链接语法不再原样露出。"
 }
