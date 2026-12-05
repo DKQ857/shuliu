@@ -422,6 +422,29 @@ class ChatViewModel(
                     _streamingReasoning.value = ""
                     _notice.tryEmit("响应中断，正在自动重试…")
                 }
+                // 豆包等方舟思考模型可能把额度全用在思考上，关掉思考再要一次正文
+                if (provider.baseUrl.contains("volces", ignoreCase = true) &&
+                    _streamingText.value.isBlank()
+                ) {
+                    failure = null
+                    _streamingText.value = ""
+                    _streamingReasoning.value = ""
+                    ChatApi.stream(provider, params.copy(disableThinking = true)).collect { event ->
+                        when (event) {
+                            is StreamEvent.Delta -> {
+                                _streamingStatus.value = ""
+                                _streamingText.value += event.text
+                            }
+                            is StreamEvent.Reasoning -> {
+                                _streamingStatus.value = ""
+                                _streamingReasoning.value += event.text
+                            }
+                            is StreamEvent.Status -> _streamingStatus.value = event.text
+                            is StreamEvent.Failed -> failure = event.message
+                            StreamEvent.Completed -> Unit
+                        }
+                    }
+                }
                 if (failure == null && _streamingText.value.isBlank() && _streamingReasoning.value.isNotBlank()) {
                     failure = "模型只返回了思考过程，可能已用完输出额度；请调大最大输出 tokens 或降低推理等级"
                 }
@@ -443,6 +466,15 @@ class ChatViewModel(
                             savedContent,
                             reasoning,
                             isError = error != null,
+                            model = model
+                        )
+                    } else if (!cancelled) {
+                        repository.addMessage(
+                            conversationId,
+                            "assistant",
+                            "「$model」没有返回内容，请重试或检查该模型配置",
+                            "",
+                            isError = true,
                             model = model
                         )
                     }
@@ -523,6 +555,7 @@ class ChatViewModel(
                 _streamingReasoning.value = ""
                 _streamingStatus.value = ""
                 var failure: String? = null
+                val ark = provider.baseUrl.contains("volces", ignoreCase = true)
 
                 try {
                     val allMessages = withContext(Dispatchers.IO) {
@@ -551,32 +584,46 @@ class ChatViewModel(
                         executeTool = toolExecutor
                     )
 
-                    var retried = false
-                    while (true) {
-                        var retry = false
-                        ChatApi.stream(provider, params).collect { event ->
-                            when (event) {
-                                is StreamEvent.Delta -> {
-                                    _streamingStatus.value = ""
-                                    _streamingText.value += event.text
+                    suspend fun streamOnce(disableThinking: Boolean): String? {
+                        var result: String? = null
+                        var retried = false
+                        while (true) {
+                            var retry = false
+                            ChatApi.stream(provider, params.copy(disableThinking = disableThinking))
+                                .collect { event ->
+                                    when (event) {
+                                        is StreamEvent.Delta -> {
+                                            _streamingStatus.value = ""
+                                            _streamingText.value += event.text
+                                        }
+                                        is StreamEvent.Reasoning -> {
+                                            _streamingStatus.value = ""
+                                            _streamingReasoning.value += event.text
+                                        }
+                                        is StreamEvent.Status -> _streamingStatus.value = event.text
+                                        is StreamEvent.Failed -> {
+                                            result = event.message
+                                            retry = event.retryable && !retried &&
+                                                _streamingText.value.isBlank()
+                                        }
+                                        StreamEvent.Completed -> Unit
+                                    }
                                 }
-                                is StreamEvent.Reasoning -> {
-                                    _streamingStatus.value = ""
-                                    _streamingReasoning.value += event.text
-                                }
-                                is StreamEvent.Status -> _streamingStatus.value = event.text
-                                is StreamEvent.Failed -> {
-                                    failure = event.message
-                                    retry = event.retryable && !retried && _streamingText.value.isBlank()
-                                }
-                                StreamEvent.Completed -> Unit
-                            }
+                            if (!retry) break
+                            retried = true
+                            result = null
+                            _streamingText.value = ""
+                            _streamingReasoning.value = ""
                         }
-                        if (!retry) break
-                        retried = true
-                        failure = null
+                        return result
+                    }
+
+                    failure = streamOnce(disableThinking = false)
+                    // 豆包等方舟思考模型可能把额度全用在思考上，关掉思考再要一次正文
+                    if (ark && _streamingText.value.isBlank()) {
                         _streamingText.value = ""
                         _streamingReasoning.value = ""
+                        failure = streamOnce(disableThinking = true)
                     }
                     if (failure == null && _streamingText.value.isBlank() &&
                         _streamingReasoning.value.isNotBlank()
@@ -603,10 +650,20 @@ class ChatViewModel(
                                 isError = error != null,
                                 model = model
                             )
+                        } else if (!cancelled) {
+                            // 完全没有任何输出时也要留一条可见记录，避免成员静默消失
+                            repository.addMessage(
+                                conversationId,
+                                "assistant",
+                                "「$model」没有返回内容，请重试或检查该模型配置",
+                                "",
+                                isError = true,
+                                model = model
+                            )
                         }
                         repository.touch(conversationId)
                     }
-                    if (failure != null) lastFailure = failure
+                    if (failure != null) lastFailure = "「$model」$failure"
                 }
             }
         } finally {

@@ -1,7 +1,7 @@
 {
-  "versionCode": 28,
-  "versionName": "2.7.2",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.2/Shuliu-v2.7.2.apk",
+  "versionCode": 29,
+  "versionName": "2.7.3",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.3/Shuliu-v2.7.3.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "进入会话自动滚到底部，右下角新增一键到底按钮；群聊顶部显示名称，点击可编辑群名与成员；群聊成员支持自定义头像，默认使用官方品牌标志；供应商自动获取模型后弹出勾选面板，可搜索、多选添加，手动输入作为备选；火山方舟 / 豆包模型的品牌标志更换为豆包官方 3D 头像。"
+  "notes": "发送按钮固定在输入框底部，不再随多行文字移动；重写 Markdown 渲染，支持表格（可横向滑动）、标题、有序列表、分隔线、行内代码，多余的 |、#、--- 符号不再原样露出；会话顶部显示对话名称，群聊名称可点击直接编辑；豆包等方舟思考模型正文为空时自动关闭思考重试，群聊成员无输出时也会留下可见提示。"
 }

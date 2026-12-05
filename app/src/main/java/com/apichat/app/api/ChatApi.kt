@@ -52,6 +52,8 @@ data class ChatParams(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2048,
     val reasoningEffort: String = "",
+    /** 显式关闭火山方舟豆包等推理模型的深度思考，避免思考占满输出额度 */
+    val disableThinking: Boolean = false,
     /** 允许模型调用的工具；为空表示不启用工具调用 */
     val tools: List<ApiTool> = emptyList(),
     /** 执行工具调用，返回给模型的工具结果文本 */
@@ -243,6 +245,9 @@ object ChatApi {
             put("max_tokens", params.maxTokens)
             if (params.reasoningEffort.isNotBlank()) {
                 put("reasoning_effort", params.reasoningEffort)
+            }
+            if (params.disableThinking && provider.baseUrl.contains("volces", ignoreCase = true)) {
+                put("thinking", JSONObject().put("type", "disabled"))
             }
             put("messages", messages)
             if (params.tools.isNotEmpty() && params.executeTool != null) {
