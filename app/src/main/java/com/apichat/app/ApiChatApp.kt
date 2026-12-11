@@ -19,6 +19,7 @@ class ApiChatApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.tom_roush.pdfbox.util.PDFBoxResourceLoader.init(this)
         settings = SettingsStore(this)
         val dao = AppDatabase.get(this).chatDao()
         repository = ChatRepository(dao)

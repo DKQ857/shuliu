@@ -226,7 +226,7 @@ fun ChatScreen(
             scope.launch {
                 val attachment = withContext(Dispatchers.IO) { AttachmentStore.importFile(context, uri) }
                 if (attachment == null) {
-                    snackbarHostState.showSnackbar("仅支持文本类文件，且大小不超过 1 MB")
+                    snackbarHostState.showSnackbar("支持文本、PDF、Word(docx) 文件，大小不超过 20 MB")
                 } else {
                     viewModel.addPendingAttachment(attachment)
                 }

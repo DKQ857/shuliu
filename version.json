@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
-  "versionName": "2.7.4",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.4/Shuliu-v2.7.4.apk",
+  "versionCode": 31,
+  "versionName": "2.7.5",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.7.5/Shuliu-v2.7.5.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "对话名称会在前几轮后自动总结生成；修复发送按钮被过长模型名挤成细条的问题，按钮固定为 40dp；重写 Markdown 渲染：表格按内容比例分配列宽、自动换行完整显示，支持标题、有序/无序列表、分隔线、引用、行内代码、斜体与删除线，多余的 |、#、---、链接语法不再原样露出。"
+  "notes": "附件上限从 1MB 提升到 20MB，新增 PDF 与 Word(docx) 文档文字提取，支持文本、代码、Markdown、CSV、JSON 等类型，超长内容自动截断并提示；新增能力边界说明，模型会如实说明无法控制手机、打开应用或读取本机文件，不再假装执行。"
 }

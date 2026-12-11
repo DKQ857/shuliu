@@ -13,8 +13,8 @@ android {
         applicationId = "com.apichat.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "2.7.4"
+        versionCode = 31
+        versionName = "2.7.5"
     }
 
     buildTypes {
@@ -65,6 +65,7 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("com.tom_roush:pdfbox-android:1.8.10.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -54,6 +54,12 @@ private const val KEEP_RECENT_MESSAGES = 12
 private const val SUMMARY_BATCH = 12
 private val IMAGE_HINTS = listOf("图", "照片", "截图", "这张", "那张", "原图", "画面", "图中")
 
+/** 明确告知模型自身能力边界，避免它对控制手机、操作系统等请求编造承诺 */
+private const val ABILITY_LIMITS = "你运行在一个聊天客户端里，只能输出文字和调用联网搜索。" +
+    "你没有控制手机、打开应用、点击屏幕、读写文件、读取通知或联系人、拨打电话、收发短信、修改系统设置的任何能力，" +
+    "也不能替用户执行任何设备操作。遇到这类请求，请直接、简短地说明你无法控制手机、做不到，" +
+    "不要假装已经执行，也不要承诺稍后执行或给出虚假的操作结果。"
+
 data class UpdateState(
     val checking: Boolean = false,
     val info: UpdateInfo? = null,
@@ -385,7 +391,7 @@ class ChatViewModel(
                 val params = ChatParams(
                     model = model,
                     messages = history,
-                    systemPrompt = listOf(settings.systemPrompt, summaryBlock, memoryBlock)
+                    systemPrompt = listOf(settings.systemPrompt, ABILITY_LIMITS, summaryBlock, memoryBlock)
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n"),
                     temperature = settings.temperature,
@@ -572,6 +578,7 @@ class ChatViewModel(
                         messages = history,
                         systemPrompt = listOf(
                             settings.systemPrompt,
+                            ABILITY_LIMITS,
                             conversation.summary.takeIf { it.isNotBlank() }
                                 ?.let { "【对话历史摘要】$it" }
                                 .orEmpty(),

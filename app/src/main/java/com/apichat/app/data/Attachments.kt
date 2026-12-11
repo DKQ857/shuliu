@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -70,8 +72,10 @@ object AttachmentStore {
 
     private const val MAX_IMAGE_EDGE = 1024
     private const val MAX_AVATAR_EDGE = 256
-    private const val MAX_TEXT_BYTES = 1_000_000L
-    private const val MAX_TEXT_CHARS = 12_000
+    private const val MAX_FILE_BYTES = 20_000_000L
+    private const val MAX_TEXT_CHARS = 60_000
+
+    private val DOCUMENT_EXTENSIONS = setOf("pdf", "docx")
 
     private val TEXT_EXTENSIONS = setOf(
         "txt", "md", "markdown", "csv", "json", "xml", "yaml", "yml", "log",
@@ -119,13 +123,14 @@ object AttachmentStore {
         val name = displayName(context, uri) ?: "file"
         val extension = name.substringAfterLast('.', "").lowercase()
         val isText = mime.startsWith("text/") || extension in TEXT_EXTENSIONS
-        if (!isText) return null
+        val isDocument = extension in DOCUMENT_EXTENSIONS
+        if (!isText && !isDocument) return null
 
         val file = File(dir(context), "file_${UUID.randomUUID()}.${extension.ifBlank { "txt" }}")
         resolver.openInputStream(uri)?.use { input ->
             file.outputStream().use { output -> input.copyTo(output) }
         } ?: return null
-        if (file.length() > MAX_TEXT_BYTES) {
+        if (file.length() > MAX_FILE_BYTES) {
             file.delete()
             return null
         }
@@ -138,15 +143,46 @@ object AttachmentStore {
         )
     }.getOrNull()
 
-    /** 读取文本附件内容，超出长度时截断 */
-    fun readText(attachment: Attachment): String = runCatching {
-        val text = File(attachment.path).readText()
-        if (text.length > MAX_TEXT_CHARS) {
-            text.take(MAX_TEXT_CHARS) + "\n…（内容过长，已截断）"
-        } else {
-            text
+    /** 读取附件文本：PDF / docx 先提取文字，超出长度时截断 */
+    fun readText(attachment: Attachment): String {
+        val file = File(attachment.path)
+        val extension = attachment.name.substringAfterLast('.', "").lowercase()
+        val raw = runCatching {
+            when (extension) {
+                "pdf" -> extractPdf(file)
+                "docx" -> extractDocx(file)
+                else -> file.readText()
+            }
+        }.getOrDefault("")
+        if (raw.isBlank() && extension in DOCUMENT_EXTENSIONS) {
+            return "（${attachment.name} 未能提取到文字，可能是扫描件或加密文档）"
         }
-    }.getOrDefault("")
+        return if (raw.length > MAX_TEXT_CHARS) {
+            raw.take(MAX_TEXT_CHARS) + "\n…（内容过长，已截断）"
+        } else {
+            raw
+        }
+    }
+
+    private fun extractPdf(file: File): String =
+        PDDocument.load(file).use { document -> PDFTextStripper().getText(document) }
+
+    private fun extractDocx(file: File): String {
+        java.util.zip.ZipFile(file).use { zip ->
+            val entry = zip.getEntry("word/document.xml") ?: return ""
+            val xml = zip.getInputStream(entry).bufferedReader().readText()
+            return xml
+                .replace(Regex("<w:tab[^>]*/>"), "\t")
+                .replace(Regex("<w:br[^>]*/>"), "\n")
+                .replace(Regex("</w:p>"), "\n")
+                .replace(Regex("<[^>]+>"), "")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&")
+        }
+    }
 
     fun readBase64(attachment: Attachment): String? = runCatching {
         Base64.encodeToString(File(attachment.path).readBytes(), Base64.NO_WRAP)
