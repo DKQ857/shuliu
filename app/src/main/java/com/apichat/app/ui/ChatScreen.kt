@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.speech.RecognizerIntent
 import android.widget.MediaController
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -16,8 +17,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,9 +45,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,12 +57,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
@@ -70,6 +76,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -108,10 +115,18 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -226,7 +241,34 @@ fun ChatScreen(
             scope.launch {
                 val attachment = withContext(Dispatchers.IO) { AttachmentStore.importFile(context, uri) }
                 if (attachment == null) {
-                    snackbarHostState.showSnackbar("支持文本、PDF、Word(docx) 文件，大小不超过 20 MB")
+                    snackbarHostState.showSnackbar("支持文本、代码、PDF、Word(docx)，单个文件不超过 20 MB；图片与音视频请用上面的入口")
+                } else {
+                    viewModel.addPendingAttachment(attachment)
+                }
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                snackbarHostState.showSnackbar("正在读取视频并抽取关键帧…")
+                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importVideo(context, uri) }
+                if (attachment == null) {
+                    snackbarHostState.showSnackbar("视频读取失败，请确认格式受支持、大小不超过 200 MB")
+                } else {
+                    viewModel.addPendingAttachment(attachment)
+                }
+            }
+        }
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val attachment = withContext(Dispatchers.IO) { AttachmentStore.importAudio(context, uri) }
+                if (attachment == null) {
+                    snackbarHostState.showSnackbar("音频读取失败，请确认大小不超过 10 MB")
                 } else {
                     viewModel.addPendingAttachment(attachment)
                 }
@@ -260,6 +302,7 @@ fun ChatScreen(
             attachments = attachments,
             modelLabel = modelLabel,
             modelName = activeModel?.second.orEmpty(),
+            reasoningEffort = effort,
             onModelClick = {
                 when {
                     isGroup -> onEditGroup()
@@ -404,6 +447,29 @@ fun ChatScreen(
                             imagePicker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttachmentTile(
+                        icon = Icons.Outlined.Videocam,
+                        label = "视频",
+                        onClick = {
+                            showAttachSheet = false
+                            videoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AttachmentTile(
+                        icon = Icons.Outlined.Audiotrack,
+                        label = "音频",
+                        onClick = {
+                            showAttachSheet = false
+                            audioPicker.launch(arrayOf("audio/*"))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -598,21 +664,47 @@ private fun MessageList(
                 last.offset + last.size >= info.viewportEndOffset - 48)
         }
     }
+    // 是否继续跟随最新内容。用户往上滑时立刻停止跟随，回到底部或点「回到底部」再恢复
+    var followBottom by remember(conversationId) { mutableStateOf(true) }
+
+    // 只认手指滑动（UserInput），程序化滚动不会误判，避免生成时被反复拽回底部
+    val userScrollWatcher = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
+                    followBottom = atBottom
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     // 切换会话或首次进入时强制滚到底部
     LaunchedEffect(conversationId) {
+        followBottom = true
         listState.animateScrollToItem(Int.MAX_VALUE)
+    }
+    // 新消息（尤其是自己刚发出的）总是回到底部
+    LaunchedEffect(messages.size) {
+        if (messages.lastOrNull()?.role == "user") followBottom = true
     }
     // 跟随流式输出 / 新消息
     LaunchedEffect(messages.size, streamingText.length, streamingReasoning.length) {
         if (messages.isEmpty() && !showStreaming) return@LaunchedEffect
-        if (atBottom) listState.scrollToItem(Int.MAX_VALUE)
+        if (!followBottom) return@LaunchedEffect
+        listState.scrollToItem(Int.MAX_VALUE)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(userScrollWatcher),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -652,6 +744,7 @@ private fun MessageList(
             val scope = rememberCoroutineScope()
             Surface(
                 onClick = {
+                    followBottom = true
                     scope.launch { listState.animateScrollToItem(Int.MAX_VALUE) }
                 },
                 shape = CircleShape,
@@ -685,7 +778,9 @@ private fun MessageItem(
     if (message.role == "user") {
         val attachments = remember(message.attachments) { Attachment.decode(message.attachments) }
         val images = attachments.filter { it.isImage }
-        val files = attachments.filterNot { it.isImage }
+        val videos = attachments.filter { it.isVideo }
+        val audios = attachments.filter { it.isAudio }
+        val files = attachments.filterNot { it.isImage || it.isVideo || it.isAudio }
         var previewImage by remember(message.id) { mutableStateOf<Attachment?>(null) }
 
         Row(
@@ -710,6 +805,20 @@ private fun MessageItem(
                             )
                         }
                     }
+                }
+                videos.forEach { attachment ->
+                    Spacer(Modifier.height(4.dp))
+                    VideoTile(
+                        attachment = attachment,
+                        onOpen = { openAttachment(context, attachment) }
+                    )
+                }
+                audios.forEach { attachment ->
+                    Spacer(Modifier.height(4.dp))
+                    AudioTile(
+                        attachment = attachment,
+                        onOpen = { openAttachment(context, attachment) }
+                    )
                 }
                 if (message.content.isNotBlank()) {
                     Surface(
@@ -1112,6 +1221,7 @@ private fun ChatInputBar(
     attachments: List<Attachment>,
     modelLabel: String,
     modelName: String,
+    reasoningEffort: String,
     onModelClick: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -1219,6 +1329,13 @@ private fun ChatInputBar(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bolt,
+                                    contentDescription = "推理强度",
+                                    tint = EFFORT_TIERS[effortIndex(reasoningEffort)].gradient.last(),
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 ProviderAvatar(model = modelName, size = 16.dp)
                                 Spacer(Modifier.width(6.dp))
                                 Text(
@@ -1296,40 +1413,30 @@ private fun ChatInputBar(
 @Composable
 private fun AttachmentPreview(attachment: Attachment, onRemove: () -> Unit) {
     Box {
-        if (attachment.isImage) {
-            AttachmentThumbnail(
+        when {
+            attachment.isVideo -> MediaChip(
+                icon = Icons.Outlined.Videocam,
+                name = attachment.name,
+                detail = AttachmentStore.durationText(attachment.durationMs),
+                highlight = true
+            )
+            attachment.isAudio -> MediaChip(
+                icon = Icons.Outlined.Audiotrack,
+                name = attachment.name,
+                detail = AttachmentStore.durationText(attachment.durationMs),
+                highlight = true
+            )
+            attachment.isImage -> AttachmentThumbnail(
                 attachment = attachment,
                 size = 56.dp,
                 shape = RoundedCornerShape(10.dp)
             )
-        } else {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(
-                    modifier = Modifier
-                        .height(56.dp)
-                        .widthIn(max = 168.dp)
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Description,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = attachment.name,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
+            else -> MediaChip(
+                icon = Icons.Outlined.Description,
+                name = attachment.name,
+                detail = "",
+                highlight = false
+            )
         }
         Box(
             modifier = Modifier
@@ -1349,6 +1456,180 @@ private fun AttachmentPreview(attachment: Attachment, onRemove: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun MediaChip(
+    icon: ImageVector,
+    name: String,
+    detail: String,
+    highlight: Boolean
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Row(
+            modifier = Modifier
+                .height(56.dp)
+                .widthIn(max = 180.dp)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (highlight) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Column(modifier = Modifier.widthIn(max = 130.dp)) {
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (detail.isNotBlank()) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 聊天里播放过的视频：用首帧做封面，点一下交给系统播放器 */
+@Composable
+private fun VideoTile(attachment: Attachment, onOpen: () -> Unit) {
+    val coverPath = remember(attachment.path) { attachment.frameList.firstOrNull() }
+    val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, coverPath) {
+        value = withContext(Dispatchers.IO) {
+            coverPath?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
+        }
+    }
+    val duration = AttachmentStore.durationText(attachment.durationMs)
+    Column(horizontalAlignment = Alignment.End) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 240.dp)
+                .heightIn(max = 240.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onOpen),
+            contentAlignment = Alignment.Center
+        ) {
+            val image = bitmap
+            if (image != null) {
+                androidx.compose.foundation.Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = attachment.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .heightIn(max = 240.dp)
+                        .then(Modifier)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "播放视频",
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            if (duration.isNotBlank()) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = duration,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioTile(attachment: Attachment, onOpen: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.clickable(onClick = onOpen)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = "播放音频",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = attachment.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 170.dp)
+            )
+            val duration = AttachmentStore.durationText(attachment.durationMs)
+            if (duration.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = duration,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                )
+            }
+        }
+    }
+}
+
+/** 用系统播放器/查看器打开附件；应用私有目录需要通过 FileProvider 授权 */
+private fun openAttachment(context: android.content.Context, attachment: Attachment) {
+    val file = File(attachment.path)
+    if (!file.isFile) {
+        Toast.makeText(context, "附件文件已不存在", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val mime = attachment.mime.ifBlank { "*/*" }
+    val uri = runCatching {
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
+    if (uri == null) {
+        Toast.makeText(context, "无法打开该附件", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    if (!opened) Toast.makeText(context, "没有能打开该格式的应用", Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -1463,6 +1744,179 @@ private fun ImagePreviewDialog(attachment: Attachment, onDismiss: () -> Unit) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/** 推理强度的 5 个档位：自动 / 低 / 中 / 高 / 最高 */
+private data class EffortTier(
+    val value: String,
+    val label: String,
+    val gradient: List<Color>
+)
+
+private val EFFORT_TIERS = listOf(
+    EffortTier("", "自动", listOf(Color(0xFF454B52), Color(0xFF6B737C))),
+    EffortTier("low", "低", listOf(Color(0xFF2C6BFF), Color(0xFF4E9BFF))),
+    EffortTier("medium", "中", listOf(Color(0xFF2C6BFF), Color(0xFF7A5CFF))),
+    EffortTier("high", "高", listOf(Color(0xFF1B72FF), Color(0xFF1B72FF))),
+    EffortTier(
+        "max", "最高",
+        listOf(Color(0xFF1F4BFF), Color(0xFF6A2BFF), Color(0xFFD934F0), Color(0xFFFF4F8B))
+    )
+)
+
+private fun effortIndex(value: String): Int =
+    EFFORT_TIERS.indexOfFirst { it.value == value }.takeIf { it >= 0 } ?: 0
+
+/**
+ * 模型 + 推理强度控制卡：顶部闪电与档位、中间当前模型名、底部带光晕的滑条。
+ * 点标题或模型名交给外部切换模型，拖滑条改推理强度。
+ */
+@Composable
+private fun ReasoningCard(
+    modelName: String,
+    reasoningEffort: String,
+    onReasoningChange: (String) -> Unit,
+    onModelClick: () -> Unit,
+    onResetEffort: () -> Unit
+) {
+    val index = effortIndex(reasoningEffort)
+    val tier = EFFORT_TIERS[index]
+    val accent = tier.gradient.last()
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val fraction = dragFraction ?: ((index + 0.5f) / EFFORT_TIERS.size)
+
+    Surface(
+        color = Color(0xFF0E1112),
+        shape = RoundedCornerShape(26.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Bolt,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onModelClick),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = tier.label,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent
+                    )
+                    Icon(
+                        imageVector = Icons.Outlined.ChevronRight,
+                        contentDescription = "切换模型",
+                        tint = accent.copy(alpha = 0.9f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                IconButton(onClick = onResetEffort, modifier = Modifier.size(26.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "重置为自动",
+                        tint = Color(0xFFC7D2FE),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Text(
+                text = modelName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onModelClick)
+                    .padding(top = 2.dp)
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp)
+                    .height(38.dp)
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            val width = size.width.toFloat().coerceAtLeast(1f)
+                            val picked = (offset.x / width * EFFORT_TIERS.size)
+                                .toInt()
+                                .coerceIn(0, EFFORT_TIERS.size - 1)
+                            onReasoningChange(EFFORT_TIERS[picked].value)
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                dragFraction = (offset.x / size.width.toFloat().coerceAtLeast(1f))
+                                    .coerceIn(0f, 1f)
+                            },
+                            onDragEnd = {
+                                dragFraction?.let { value ->
+                                    val picked = (value * EFFORT_TIERS.size)
+                                        .toInt()
+                                        .coerceIn(0, EFFORT_TIERS.size - 1)
+                                    onReasoningChange(EFFORT_TIERS[picked].value)
+                                }
+                                dragFraction = null
+                            },
+                            onDragCancel = { dragFraction = null }
+                        ) { change, _ ->
+                            dragFraction = (change.position.x / size.width.toFloat().coerceAtLeast(1f))
+                                .coerceIn(0f, 1f)
+                        }
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val trackHeight = 22.dp.toPx()
+                    val top = (size.height - trackHeight) / 2f
+                    val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                    drawRoundRect(
+                        color = Color(0xFF24282B),
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, trackHeight),
+                        cornerRadius = radius
+                    )
+                    val thumbRadius = 13.dp.toPx()
+                    val thumbCenter = thumbRadius + fraction * (size.width - thumbRadius * 2)
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = tier.gradient,
+                            startX = 0f,
+                            endX = size.width
+                        ),
+                        topLeft = Offset(0f, top),
+                        size = Size(thumbCenter.coerceAtLeast(trackHeight / 2f), trackHeight),
+                        cornerRadius = radius
+                    )
+                    val dotRadius = 3.dp.toPx()
+                    EFFORT_TIERS.indices.forEach { position ->
+                        val cx = size.width * (position + 0.5f) / EFFORT_TIERS.size
+                        drawCircle(
+                            color = Color.White.copy(alpha = if (position <= index) 0.9f else 0.28f),
+                            radius = dotRadius,
+                            center = Offset(cx, size.height / 2f)
+                        )
+                    }
+                    drawCircle(
+                        color = Color.White,
+                        radius = thumbRadius,
+                        center = Offset(thumbCenter, size.height / 2f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ModelPickerSheet(
     providers: List<Provider>,
@@ -1486,42 +1940,21 @@ private fun ModelPickerSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Text(
-                text = "选择模型",
-                style = MaterialTheme.typography.titleLarge
+            ReasoningCard(
+                modelName = activeModel ?: "未选择模型",
+                reasoningEffort = reasoningEffort,
+                onReasoningChange = onReasoningChange,
+                onModelClick = {},
+                onResetEffort = { onReasoningChange("") }
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                text = "点击模型即可切换当前对话使用的模型",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Text(
-                text = "推理等级",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "auto", "low" to "low", "high" to "high", "max" to "max")
-                    .forEach { (value, label) ->
-                        FilterChip(
-                            selected = reasoningEffort == value,
-                            onClick = { onReasoningChange(value) },
-                            label = { Text(label) }
-                        )
-                    }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "仅对支持 reasoning_effort 的模型生效，auto 不发送该参数。",
+                text = "拖动上方滑条调整推理强度（自动 = 不发送 reasoning_effort），点击下方模型切换。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             if (providers.isEmpty()) {

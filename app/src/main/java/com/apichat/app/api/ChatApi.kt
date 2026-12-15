@@ -26,10 +26,14 @@ import javax.net.ssl.SSLException
 
 data class ApiImage(val mime: String, val base64: String)
 
+/** 音频输入：OpenAI 兼容协议用 input_audio 段落 */
+data class ApiAudio(val mime: String, val base64: String)
+
 data class ApiMessage(
     val role: String,
     val content: String,
-    val images: List<ApiImage> = emptyList()
+    val images: List<ApiImage> = emptyList(),
+    val audios: List<ApiAudio> = emptyList()
 )
 
 /** 提供给模型的工具定义，parameters 为 JSON Schema */
@@ -206,7 +210,7 @@ object ChatApi {
             put(JSONObject().put("role", "system").put("content", params.systemPrompt))
         }
         params.messages.forEach { message ->
-            val content: Any = if (message.images.isEmpty()) {
+            val content: Any = if (message.images.isEmpty() && message.audios.isEmpty()) {
                 message.content
             } else {
                 JSONArray().apply {
@@ -226,11 +230,31 @@ object ChatApi {
                                 )
                         )
                     }
+                    message.audios.forEach { audio ->
+                        put(
+                            JSONObject()
+                                .put("type", "input_audio")
+                                .put(
+                                    "input_audio",
+                                    JSONObject()
+                                        .put("data", audio.base64)
+                                        .put("format", audioFormat(audio.mime))
+                                )
+                        )
+                    }
                 }
             }
             put(JSONObject().put("role", message.role).put("content", content))
         }
     }
+
+    /** input_audio 只认 wav / mp3 两种格式，其他按 mp3 兜底 */
+    private fun audioFormat(mime: String): String =
+        if (mime.contains("wav", ignoreCase = true) || mime.contains("wave", ignoreCase = true)) {
+            "wav"
+        } else {
+            "mp3"
+        }
 
     private fun openAiRound(
         provider: Provider,

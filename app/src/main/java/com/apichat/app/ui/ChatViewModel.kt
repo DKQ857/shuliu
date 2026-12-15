@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.apichat.app.BuildConfig
+import com.apichat.app.api.ApiAudio
 import com.apichat.app.api.ApiImage
 import com.apichat.app.api.ApiMessage
 import com.apichat.app.api.ApiTool
@@ -53,6 +54,11 @@ private const val KEEP_RECENT_MESSAGES = 12
 /** 每累计约 12 条（≈6 轮）旧消息做一次模型摘要 */
 private const val SUMMARY_BATCH = 12
 private val IMAGE_HINTS = listOf("图", "照片", "截图", "这张", "那张", "原图", "画面", "图中")
+
+/** 单次请求最多带几张视频关键帧，避免把上下文撑爆 */
+private const val MAX_VIDEO_FRAMES_IN_CONTEXT = 6
+/** 生成视频文字描述时用的帧数（越少越快） */
+private const val VIDEO_DIGEST_FRAMES = 3
 
 /** 明确告知模型自身能力边界，避免它对控制手机、操作系统等请求编造承诺 */
 private const val ABILITY_LIMITS = "你运行在一个聊天客户端里，只能输出文字和调用联网搜索。" +
@@ -153,11 +159,22 @@ class ChatViewModel(
             _notice.tryEmit("最多添加 9 张图片")
             return
         }
+        if (attachment.isVideo && current.count { it.isVideo } >= 2) {
+            _notice.tryEmit("一次最多添加 2 个视频")
+            return
+        }
         _pendingAttachments.value = current + attachment
     }
 
     fun removePendingAttachment(path: String) {
+        val removed = _pendingAttachments.value.filter { it.path == path }
         _pendingAttachments.value = _pendingAttachments.value.filterNot { it.path == path }
+        // 未发出去的附件直接删掉，避免视频/音频占着空间
+        if (removed.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                AttachmentStore.deleteAttachments(removed)
+            }
+        }
     }
 
     fun newConversation() {
@@ -357,7 +374,11 @@ class ChatViewModel(
                         .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
                 }
                 val history = withContext(Dispatchers.IO) {
-                    buildHistory(allMessages, conversation.summarizedUpTo)
+                    buildHistory(
+                        allMessages,
+                        conversation.summarizedUpTo,
+                        supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC
+                    )
                 }
 
                 val summaryBlock = conversation.summary.takeIf { it.isNotBlank() }
@@ -570,7 +591,12 @@ class ChatViewModel(
                             .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
                     }
                     val history = withContext(Dispatchers.IO) {
-                        buildHistory(allMessages, conversation.summarizedUpTo, speakerNames = true)
+                        buildHistory(
+                            allMessages,
+                            conversation.summarizedUpTo,
+                            speakerNames = true,
+                            supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC
+                        )
                     }
                     val (tools, toolExecutor) = searchConfig()
                     val params = ChatParams(
@@ -701,7 +727,8 @@ class ChatViewModel(
     private fun buildHistory(
         all: List<Message>,
         summarizedUpTo: Long,
-        speakerNames: Boolean = false
+        speakerNames: Boolean = false,
+        supportsAudio: Boolean = true
     ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
@@ -739,34 +766,82 @@ class ChatViewModel(
             val parts = mutableListOf<String>()
             if (message.content.isNotBlank()) parts += message.content
             val images = mutableListOf<ApiImage>()
+            val audios = mutableListOf<ApiAudio>()
             val isLatestUser = message.role == "user" && message.id == latestUser?.id
 
             attachments.forEach { attachment ->
-                if (attachment.isImage) {
-                    when {
-                        isLatestUser -> AttachmentStore.readBase64(attachment)?.let {
-                            images += ApiImage(attachment.mime, it)
+                when {
+                    attachment.isImage -> {
+                        when {
+                            isLatestUser -> AttachmentStore.readBase64(attachment)?.let {
+                                images += ApiImage(attachment.mime, it)
+                            }
+                            wantsImage -> {
+                                val content = attachment.digest.ifBlank { "（图片内容未记录）" }
+                                parts += "【图片：${attachment.name}】$content"
+                            }
+                            // 与当前话题无关：不注入，节省 token
                         }
-                        wantsImage -> {
-                            val content = attachment.digest.ifBlank { "（图片内容未记录）" }
-                            parts += "【图片：${attachment.name}】$content"
-                        }
-                        // 与当前话题无关：不注入，节省 token
                     }
-                } else {
-                    val content = AttachmentStore.readText(attachment)
-                    if (content.isNotBlank()) {
-                        val limit = if (isLatestUser) 12_000 else 800
-                        parts += "【附件：${attachment.name}】\n" + content.take(limit)
+
+                    attachment.isVideo -> {
+                        val duration = AttachmentStore.durationText(attachment.durationMs)
+                        val header = "【视频：${attachment.name}" +
+                            (if (duration.isNotBlank()) "，时长 $duration" else "") + "】"
+                        if (isLatestUser) {
+                            val frames = AttachmentStore.existingFrames(attachment)
+                            val picked = frames.take(MAX_VIDEO_FRAMES_IN_CONTEXT)
+                            picked.forEach { path ->
+                                AttachmentStore.readBase64(path)?.let {
+                                    images += ApiImage("image/jpeg", it)
+                                }
+                            }
+                            parts += if (picked.isEmpty()) {
+                                header + "（未能抽取画面，无法查看内容）"
+                            } else {
+                                header + "下面 ${picked.size} 张图片是按时间顺序从这段视频里截取的关键帧，" +
+                                    "请把它们当作同一段视频的不同时刻来理解，不要当成互不相关的图片。"
+                            }
+                        } else {
+                            val content = attachment.digest.ifBlank { "（视频内容未记录）" }
+                            parts += "$header$content"
+                        }
+                    }
+
+                    attachment.isAudio -> {
+                        val duration = AttachmentStore.durationText(attachment.durationMs)
+                        val header = "【语音：${attachment.name}" +
+                            (if (duration.isNotBlank()) "，时长 $duration" else "") + "】"
+                        if (isLatestUser && supportsAudio) {
+                            AttachmentStore.readBase64(attachment)?.let {
+                                audios += ApiAudio(attachment.mime, it)
+                            }
+                            parts += header + "（音频内容见随消息附带的音频）"
+                        } else {
+                            parts += header + if (supportsAudio) {
+                                "（历史语音未重复上传，按对话内容理解即可）"
+                            } else {
+                                "（当前模型不支持音频输入，音频未被解析）"
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val content = AttachmentStore.readText(attachment)
+                        if (content.isNotBlank()) {
+                            val limit = if (isLatestUser) 12_000 else 800
+                            parts += "【附件：${attachment.name}】\n" + content.take(limit)
+                        }
                     }
                 }
             }
 
-            if (parts.any { it.isNotBlank() } || images.isNotEmpty()) {
+            if (parts.any { it.isNotBlank() } || images.isNotEmpty() || audios.isNotEmpty()) {
                 result += ApiMessage(
                     role = message.role,
                     content = parts.filter { it.isNotBlank() }.joinToString("\n\n"),
-                    images = images
+                    images = images,
+                    audios = audios
                 )
             }
         }
@@ -774,7 +849,7 @@ class ChatViewModel(
         return result
     }
 
-    /** 为最新一条带图消息生成文字描述并落库，后续对话不再重复发送原图 */
+    /** 为最新一条带图/带视频消息生成文字描述并落库，后续对话不再重复发送原始内容 */
     private suspend fun generateImageDigests(
         conversationId: Long,
         provider: Provider,
@@ -784,20 +859,31 @@ class ChatViewModel(
             .lastOrNull { it.role == "user" && it.attachments.isNotBlank() }
             ?: return
         val attachments = Attachment.decode(message.attachments)
-        if (attachments.none { it.isImage && it.digest.isBlank() }) return
+        if (attachments.none { (it.isImage || it.isVideo) && it.digest.isBlank() }) return
 
         var changed = false
         val updated = attachments.map { attachment ->
-            if (!attachment.isImage || attachment.digest.isNotBlank()) {
+            if (!(attachment.isImage || attachment.isVideo) || attachment.digest.isNotBlank()) {
                 attachment
             } else {
-                val base64 = AttachmentStore.readBase64(attachment) ?: return@map attachment
                 val (visionProvider, visionModelName) = resolveVisionTarget(provider, model)
-                val caption = describeImage(visionProvider, visionModelName, attachment, base64)
+                val caption = if (attachment.isVideo) {
+                    val frames = AttachmentStore.existingFrames(attachment)
+                        .take(VIDEO_DIGEST_FRAMES)
+                        .mapNotNull { AttachmentStore.readBase64(it) }
+                    if (frames.isEmpty()) {
+                        ""
+                    } else {
+                        describeFrames(visionProvider, visionModelName, attachment, frames)
+                    }
+                } else {
+                    val base64 = AttachmentStore.readBase64(attachment) ?: return@map attachment
+                    describeImage(visionProvider, visionModelName, attachment, base64)
+                }
                 if (caption.isBlank()) {
                     if (settings.visionModel.isNotBlank() && !visionWarned) {
                         visionWarned = true
-                        _notice.tryEmit("图片描述生成失败，请检查「图像理解」模型配置")
+                        _notice.tryEmit("图片/视频描述生成失败，请检查「图像理解」模型配置")
                     }
                     attachment
                 } else {
@@ -809,6 +895,40 @@ class ChatViewModel(
         if (changed) {
             repository.updateMessage(message.copy(attachments = Attachment.encode(updated)))
         }
+    }
+
+    /** 视频没有原生输入能力时的兜底：拿关键帧让识图模型写成一段描述 */
+    private suspend fun describeFrames(
+        provider: Provider,
+        model: String,
+        attachment: Attachment,
+        frames: List<String>
+    ): String {
+        val duration = AttachmentStore.durationText(attachment.durationMs)
+        val prompt = "下面 ${frames.size} 张图片是从同一段视频按时间顺序截取的关键帧" +
+            (if (duration.isNotBlank()) "（视频时长 $duration）" else "") +
+            "。请用中文客观描述这段视频：发生了什么、场景、主体、画面中的文字（OCR）。" +
+            "150 字以内，不要评价，不要逐帧罗列。"
+        val params = ChatParams(
+            model = model,
+            messages = listOf(
+                ApiMessage(
+                    role = "user",
+                    content = prompt,
+                    images = frames.map { ApiImage("image/jpeg", it) }
+                )
+            ),
+            systemPrompt = "你是视频内容理解助手。",
+            temperature = 0.2f,
+            maxTokens = 320
+        )
+        val builder = StringBuilder()
+        return runCatching {
+            ChatApi.stream(provider, params).collect { event ->
+                if (event is StreamEvent.Delta) builder.append(event.text)
+            }
+            builder.toString().trim()
+        }.getOrDefault("")
     }
 
     /** 识图模型：设置里指定了就用它，否则回退当前会话的模型 */
