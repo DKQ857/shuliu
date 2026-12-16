@@ -427,6 +427,7 @@ class ChatViewModel(
                     temperature = settings.temperature,
                     maxTokens = settings.maxTokens,
                     reasoningEffort = settings.reasoningEffort,
+                    serviceTier = if (settings.fastMode) "priority" else "",
                     tools = tools,
                     executeTool = toolExecutor
                 )
@@ -469,6 +470,17 @@ class ChatViewModel(
                         _streamingText.value = ""
                         _streamingReasoning.value = ""
                         _notice.tryEmit("该模型不接受视频直传，已改用关键帧")
+                        continue
+                    }
+                    // 接口不认 service_tier（Fast）：去掉该字段按 Standard 重发一次
+                    if (failure != null && params.serviceTier.isNotBlank() &&
+                        _streamingText.value.isBlank() && looksLikeServiceTierRejection(failure!!)
+                    ) {
+                        params = params.copy(serviceTier = "")
+                        failure = null
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                        _notice.tryEmit("该接口不支持 Fast 加速，已按 Standard 重发")
                         continue
                     }
                     if (!retry) break
@@ -643,6 +655,7 @@ class ChatViewModel(
                         temperature = settings.temperature,
                         maxTokens = settings.maxTokens,
                         reasoningEffort = settings.reasoningEffort,
+                        serviceTier = if (settings.fastMode) "priority" else "",
                         tools = tools,
                         executeTool = toolExecutor
                     )
@@ -1550,4 +1563,15 @@ class ChatViewModel(
             return ChatViewModel(repository, settings) as T
         }
     }
+}
+
+/** 接口是否因为 service_tier 字段拒收请求 */
+private fun looksLikeServiceTierRejection(message: String): Boolean {
+    val text = message.lowercase()
+    val mentionsField = text.contains("service_tier") || text.contains("service tier")
+    val looksRejected = text.contains("400") || text.contains("422") ||
+        text.contains("unsupported") || text.contains("unknown") ||
+        text.contains("unrecognized") || text.contains("unexpected") ||
+        text.contains("invalid") || text.contains("不支持") || text.contains("参数")
+    return mentionsField && looksRejected
 }

@@ -60,6 +60,8 @@ data class ChatParams(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2048,
     val reasoningEffort: String = "",
+    /** 速度档位：非空时按 service_tier 发送，Fast 传 priority */
+    val serviceTier: String = "",
     /** 显式关闭火山方舟豆包等推理模型的深度思考，避免思考占满输出额度 */
     val disableThinking: Boolean = false,
     /** 允许模型调用的工具；为空表示不启用工具调用 */
@@ -288,6 +290,9 @@ object ChatApi {
             put("max_tokens", params.maxTokens)
             if (params.reasoningEffort.isNotBlank()) {
                 put("reasoning_effort", params.reasoningEffort)
+            }
+            if (params.serviceTier.isNotBlank()) {
+                put("service_tier", params.serviceTier)
             }
             if (params.disableThinking && provider.baseUrl.contains("volces", ignoreCase = true)) {
                 put("thinking", JSONObject().put("type", "disabled"))

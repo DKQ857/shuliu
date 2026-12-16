@@ -192,6 +192,11 @@ fun SettingsScreen(
                         onClick = { settings.updateReasoningEffort("low") }
                     )
                     ThemeChip(
+                        label = "medium",
+                        selected = settings.reasoningEffort == "medium",
+                        onClick = { settings.updateReasoningEffort("medium") }
+                    )
+                    ThemeChip(
                         label = "high",
                         selected = settings.reasoningEffort == "high",
                         onClick = { settings.updateReasoningEffort("high") }
@@ -204,7 +209,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "auto 不发送推理参数，由模型自行决定；low / high / max 作为 reasoning_effort 发送给支持的 OpenAI 兼容模型。若接口提示不支持，请用 auto。",
+                    text = "auto 不发送推理参数，由模型自行决定；low / medium / high / max 作为 reasoning_effort 发送给支持的 OpenAI 兼容模型。若接口提示不支持，请用 auto。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

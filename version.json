@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
-  "versionName": "2.8.0",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.0/Shuliu-v2.8.0.apk",
+  "versionCode": 33,
+  "versionName": "2.8.1",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.1/Shuliu-v2.8.1.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增视频与音频附件：视频导入后自动抽取 6 张关键帧作为多模态输入，支持 video_url 直传的供应商（豆包 Seed、通义 Qwen-VL 等）自动识别并直接上传原片，不支持或超过 15MB 时自动回退关键帧，设置里可对所有 OpenAI 兼容接口强制开启直传；音频按 input_audio 发送，上限 10MB。生成过程中可自由上滑查看历史，不再被强行拉回底部；模型选择面板改为卡片式，含五档推理强度光晕滑条。"
+  "notes": "推理卡片重做：滑条加入动态流星光效，颜色按位置连续过渡（拖动不再跳色），滑轨铺满整行、拉到最右不再留空；五档改为英文 low / medium / high / max / auto，最右为 auto（不发送 reasoning_effort）；闪电图标改为速度开关，点按在 Fast（service_tier=priority）与 Standard 之间切换，接口不认该字段时自动按 Standard 重发；点上方模型名直接跳到模型列表切换。"
 }

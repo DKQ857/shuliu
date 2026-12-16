@@ -56,6 +56,10 @@ class SettingsStore(context: Context) {
     var videoDirect by mutableStateOf(prefs.getBoolean(KEY_VIDEO_DIRECT, false))
         private set
 
+    /** 速度档位：Fast 走 service_tier=priority（更快但更贵），Standard 不发送该字段 */
+    var fastMode by mutableStateOf(prefs.getBoolean(KEY_FAST_MODE, false))
+        private set
+
     /** 联网搜索：允许模型自行调用搜索工具 */
     var webSearchEnabled by mutableStateOf(prefs.getBoolean(KEY_WEB_SEARCH, false))
         private set
@@ -139,6 +143,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_VIDEO_DIRECT, value).apply()
     }
 
+    fun updateFastMode(value: Boolean) {
+        fastMode = value
+        prefs.edit().putBoolean(KEY_FAST_MODE, value).apply()
+    }
+
     fun updateWebSearchEnabled(value: Boolean) {
         webSearchEnabled = value
         prefs.edit().putBoolean(KEY_WEB_SEARCH, value).apply()
@@ -172,6 +181,7 @@ class SettingsStore(context: Context) {
         private const val KEY_VISION_PROVIDER = "vision_provider"
         private const val KEY_VISION_MODEL = "vision_model"
         private const val KEY_VIDEO_DIRECT = "video_direct"
+        private const val KEY_FAST_MODE = "fast_mode"
         private const val KEY_WEB_SEARCH = "web_search_enabled"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_API_KEY = "search_api_key"

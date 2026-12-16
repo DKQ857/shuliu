@@ -12,10 +12,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -119,12 +122,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -145,6 +150,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -397,7 +403,9 @@ fun ChatScreen(
             activeProviderId = activeModel?.first?.id,
             activeModel = activeModel?.second,
             reasoningEffort = viewModel.settings.reasoningEffort,
+            fastMode = viewModel.settings.fastMode,
             onReasoningChange = { viewModel.settings.updateReasoningEffort(it) },
+            onFastModeToggle = { viewModel.settings.updateFastMode(!viewModel.settings.fastMode) },
             onSelect = { providerId, model ->
                 viewModel.selectModel(providerId, model)
                 showModelSheet = false
@@ -1332,7 +1340,7 @@ private fun ChatInputBar(
                                 Icon(
                                     imageVector = Icons.Filled.Bolt,
                                     contentDescription = "推理强度",
-                                    tint = EFFORT_TIERS[effortIndex(reasoningEffort)].gradient.last(),
+                                    tint = EFFORT_TIERS[effortIndex(reasoningEffort)].tone,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(Modifier.width(5.dp))
@@ -1743,27 +1751,45 @@ private fun ImagePreviewDialog(attachment: Attachment, onDismiss: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-/** 推理强度的 5 个档位：自动 / 低 / 中 / 高 / 最高 */
+/** 推理强度的 5 个档位，从左到右：low / medium / high / max / auto */
 private data class EffortTier(
     val value: String,
     val label: String,
-    val gradient: List<Color>
+    val tone: Color
 )
 
 private val EFFORT_TIERS = listOf(
-    EffortTier("", "自动", listOf(Color(0xFF454B52), Color(0xFF6B737C))),
-    EffortTier("low", "低", listOf(Color(0xFF2C6BFF), Color(0xFF4E9BFF))),
-    EffortTier("medium", "中", listOf(Color(0xFF2C6BFF), Color(0xFF7A5CFF))),
-    EffortTier("high", "高", listOf(Color(0xFF1B72FF), Color(0xFF1B72FF))),
-    EffortTier(
-        "max", "最高",
-        listOf(Color(0xFF1F4BFF), Color(0xFF6A2BFF), Color(0xFFD934F0), Color(0xFFFF4F8B))
-    )
+    EffortTier("low", "low", Color(0xFF2C6BFF)),
+    EffortTier("medium", "medium", Color(0xFF6B4BFF)),
+    EffortTier("high", "high", Color(0xFFB03BFF)),
+    EffortTier("max", "max", Color(0xFFFF4F8B)),
+    EffortTier("", "auto", Color(0xFF8A949C))
 )
 
+/** 整条滑轨的连续色带，拖动时按位置取色，避免档位跳变 */
+private val EFFORT_SPECTRUM = listOf(
+    0.00f to Color(0xFF1B6BFF),
+    0.34f to Color(0xFF6A2BFF),
+    0.68f to Color(0xFFD934F0),
+    1.00f to Color(0xFFFF4F8B)
+)
+
+private fun spectrumColor(fraction: Float): Color {
+    val f = fraction.coerceIn(0f, 1f)
+    for (i in 0 until EFFORT_SPECTRUM.lastIndex) {
+        val (p0, c0) = EFFORT_SPECTRUM[i]
+        val (p1, c1) = EFFORT_SPECTRUM[i + 1]
+        if (f <= p1 || i == EFFORT_SPECTRUM.lastIndex - 1) {
+            val t = if (p1 - p0 <= 0f) 0f else ((f - p0) / (p1 - p0)).coerceIn(0f, 1f)
+            return lerp(c0, c1, t)
+        }
+    }
+    return EFFORT_SPECTRUM.last().second
+}
+
 private fun effortIndex(value: String): Int =
-    EFFORT_TIERS.indexOfFirst { it.value == value }.takeIf { it >= 0 } ?: 0
+    EFFORT_TIERS.indexOfFirst { it.value == value }.takeIf { it >= 0 }
+        ?: EFFORT_TIERS.lastIndex
 
 /**
  * 模型 + 推理强度控制卡：顶部闪电与档位、中间当前模型名、底部带光晕的滑条。
@@ -1773,15 +1799,37 @@ private fun effortIndex(value: String): Int =
 private fun ReasoningCard(
     modelName: String,
     reasoningEffort: String,
+    fastMode: Boolean,
     onReasoningChange: (String) -> Unit,
+    onFastModeToggle: () -> Unit,
     onModelClick: () -> Unit,
     onResetEffort: () -> Unit
 ) {
     val index = effortIndex(reasoningEffort)
-    val tier = EFFORT_TIERS[index]
-    val accent = tier.gradient.last()
-    var dragFraction by remember { mutableStateOf<Float?>(null) }
-    val fraction = dragFraction ?: ((index + 0.5f) / EFFORT_TIERS.size)
+    val steps = (EFFORT_TIERS.size - 1).coerceAtLeast(1).toFloat()
+    val target = index / steps
+    val pos = remember { Animatable(target) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(target) }
+    val scope = rememberCoroutineScope()
+    val thumbPx = with(LocalDensity.current) { 13.dp.toPx() }
+
+    LaunchedEffect(index) {
+        if (!dragging) {
+            pos.animateTo(target, spring(dampingRatio = 0.82f, stiffness = 420f))
+        }
+    }
+
+    val fraction = if (dragging) dragFraction else pos.value
+    val accent = spectrumColor(fraction)
+    val shownTier = EFFORT_TIERS[if (dragging) nearestTier(fraction, steps) else index]
+
+    val meteor by rememberInfiniteTransition(label = "meteor").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+        label = "meteorPhase"
+    )
 
     Surface(
         color = Color(0xFF0E1112),
@@ -1790,12 +1838,26 @@ private fun ReasoningCard(
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.Bolt,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(22.dp)
-                )
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = onFastModeToggle)
+                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bolt,
+                        contentDescription = "速度档位",
+                        tint = if (fastMode) Color(0xFFB8FF3C) else Color(0xFF7C8A93),
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = if (fastMode) "Fast" else "Standard",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
+                        color = if (fastMode) Color(0xFFB8FF3C) else Color(0xFF7C8A93)
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -1804,7 +1866,7 @@ private fun ReasoningCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = tier.label,
+                        text = shownTier.label,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = accent
@@ -1819,102 +1881,205 @@ private fun ReasoningCard(
                 IconButton(onClick = onResetEffort, modifier = Modifier.size(26.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "重置为自动",
+                        contentDescription = "重置为 auto",
                         tint = Color(0xFFC7D2FE),
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Text(
-                text = modelName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onModelClick)
-                    .padding(top = 2.dp)
-            )
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = modelName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = "切换模型",
+                    tint = Color.White.copy(alpha = 0.55f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
 
-            BoxWithConstraints(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
                     .height(38.dp)
-                    .pointerInput(Unit) {
+                    .pointerInput(steps) {
                         detectTapGestures { offset ->
                             val width = size.width.toFloat().coerceAtLeast(1f)
-                            val picked = (offset.x / width * EFFORT_TIERS.size)
-                                .toInt()
-                                .coerceIn(0, EFFORT_TIERS.size - 1)
-                            onReasoningChange(EFFORT_TIERS[picked].value)
+                            val f = dragFractionOf(offset.x, width, thumbPx)
+                            val picked = nearestTier(f, steps)
+                            scope.launch {
+                                pos.snapTo(f)
+                                onReasoningChange(EFFORT_TIERS[picked].value)
+                                pos.animateTo(picked / steps, spring(dampingRatio = 0.82f, stiffness = 420f))
+                            }
                         }
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(steps) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
-                                dragFraction = (offset.x / size.width.toFloat().coerceAtLeast(1f))
-                                    .coerceIn(0f, 1f)
+                                dragging = true
+                                dragFraction = dragFractionOf(
+                                    offset.x,
+                                    size.width.toFloat().coerceAtLeast(1f),
+                                    thumbPx
+                                )
                             },
                             onDragEnd = {
-                                dragFraction?.let { value ->
-                                    val picked = (value * EFFORT_TIERS.size)
-                                        .toInt()
-                                        .coerceIn(0, EFFORT_TIERS.size - 1)
+                                val f = dragFraction
+                                dragging = false
+                                val picked = nearestTier(f, steps)
+                                scope.launch {
+                                    pos.snapTo(f)
                                     onReasoningChange(EFFORT_TIERS[picked].value)
+                                    pos.animateTo(
+                                        picked / steps,
+                                        spring(dampingRatio = 0.82f, stiffness = 420f)
+                                    )
                                 }
-                                dragFraction = null
                             },
-                            onDragCancel = { dragFraction = null }
+                            onDragCancel = { dragging = false }
                         ) { change, _ ->
-                            dragFraction = (change.position.x / size.width.toFloat().coerceAtLeast(1f))
-                                .coerceIn(0f, 1f)
+                            dragFraction = dragFractionOf(
+                                change.position.x,
+                                size.width.toFloat().coerceAtLeast(1f),
+                                thumbPx
+                            )
                         }
                     }
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val trackHeight = 22.dp.toPx()
-                    val top = (size.height - trackHeight) / 2f
-                    val radius = CornerRadius(trackHeight / 2f, trackHeight / 2f)
-                    drawRoundRect(
-                        color = Color(0xFF24282B),
-                        topLeft = Offset(0f, top),
-                        size = Size(size.width, trackHeight),
-                        cornerRadius = radius
-                    )
-                    val thumbRadius = 13.dp.toPx()
-                    val thumbCenter = thumbRadius + fraction * (size.width - thumbRadius * 2)
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = tier.gradient,
-                            startX = 0f,
-                            endX = size.width
-                        ),
-                        topLeft = Offset(0f, top),
-                        size = Size(thumbCenter.coerceAtLeast(trackHeight / 2f), trackHeight),
-                        cornerRadius = radius
-                    )
-                    val dotRadius = 3.dp.toPx()
-                    EFFORT_TIERS.indices.forEach { position ->
-                        val cx = size.width * (position + 0.5f) / EFFORT_TIERS.size
-                        drawCircle(
-                            color = Color.White.copy(alpha = if (position <= index) 0.9f else 0.28f),
-                            radius = dotRadius,
-                            center = Offset(cx, size.height / 2f)
-                        )
+                val trackHeight = 22.dp.toPx()
+                val middleY = size.height / 2f
+                val top = middleY - trackHeight / 2f
+                val corner = CornerRadius(trackHeight / 2f, trackHeight / 2f)
+                val usable = (size.width - thumbPx * 2).coerceAtLeast(1f)
+                val thumbX = thumbPx + fraction * usable
+
+                drawRoundRect(
+                    color = Color(0xFF23272A),
+                    topLeft = Offset(0f, top),
+                    size = Size(size.width, trackHeight),
+                    cornerRadius = corner
+                )
+
+                // 已填充段的外发光
+                val glow = 4.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color.Transparent, accent.copy(alpha = 0.34f)),
+                        startX = 0f,
+                        endX = thumbX
+                    ),
+                    topLeft = Offset(0f, top - glow),
+                    size = Size(thumbX, trackHeight + glow * 2),
+                    cornerRadius = CornerRadius((trackHeight + glow * 2) / 2f)
+                )
+
+                // 已填充段色带：末端取当前位置的连续色，拖动时颜色平滑过渡
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(EFFORT_SPECTRUM.first().second, accent),
+                        startX = 0f,
+                        endX = thumbX.coerceAtLeast(1f)
+                    ),
+                    topLeft = Offset(0f, top),
+                    size = Size(thumbX.coerceAtLeast(trackHeight / 2f), trackHeight),
+                    cornerRadius = corner
+                )
+
+                // 流星：亮头 + 渐隐拖尾，只在已填充段内流动
+                val meteors = 6
+                repeat(meteors) { i ->
+                    val p = (meteor + i / meteors.toFloat()) % 1f
+                    val x = thumbPx + p * usable
+                    if (x <= thumbX) {
+                        val fade = (p * 6f).coerceAtMost(1f) * ((1f - p) * 6f).coerceAtMost(1f)
+                        if (fade > 0.02f) {
+                            val headR = 1.8.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = 0.55f * fade),
+                                        accent.copy(alpha = 0f)
+                                    ),
+                                    center = Offset(x, middleY),
+                                    radius = headR * 5f
+                                ),
+                                radius = headR * 5f,
+                                center = Offset(x, middleY)
+                            )
+                            val tail = 26.dp.toPx()
+                            val tailStart = (x - tail).coerceAtLeast(0f)
+                            if (x - tailStart > 1f) {
+                                drawRoundRect(
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            accent.copy(alpha = 0.35f * fade)
+                                        ),
+                                        startX = tailStart,
+                                        endX = x
+                                    ),
+                                    topLeft = Offset(tailStart, middleY - 1.dp.toPx()),
+                                    size = Size(x - tailStart, 2.dp.toPx()),
+                                    cornerRadius = CornerRadius(1.dp.toPx())
+                                )
+                            }
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.9f * fade),
+                                radius = headR,
+                                center = Offset(x, middleY)
+                            )
+                        }
                     }
+                }
+
+                // 档位圆点
+                val dotRadius = 2.6.dp.toPx()
+                EFFORT_TIERS.indices.forEach { position ->
+                    val f = position / steps
+                    val cx = thumbPx + f * usable
                     drawCircle(
-                        color = Color.White,
-                        radius = thumbRadius,
-                        center = Offset(thumbCenter, size.height / 2f)
+                        color = Color.White.copy(alpha = if (f <= fraction + 0.001f) 0.92f else 0.26f),
+                        radius = dotRadius,
+                        center = Offset(cx, middleY)
                     )
                 }
+
+                // 滑块
+                drawCircle(
+                    color = accent.copy(alpha = 0.35f),
+                    radius = thumbPx + 3.dp.toPx(),
+                    center = Offset(thumbX, middleY)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbPx,
+                    center = Offset(thumbX, middleY)
+                )
             }
         }
     }
 }
+
+/** 把触点 x 映射到 0..1 的档位比例，扣除滑块半径留白 */
+private fun dragFractionOf(x: Float, width: Float, thumbPx: Float): Float =
+    ((x - thumbPx) / (width - thumbPx * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+private fun nearestTier(fraction: Float, steps: Float): Int =
+    (fraction * steps).roundToInt().coerceIn(0, EFFORT_TIERS.size - 1)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1923,11 +2088,16 @@ private fun ModelPickerSheet(
     activeProviderId: Long?,
     activeModel: String?,
     reasoningEffort: String,
+    fastMode: Boolean,
     onReasoningChange: (String) -> Unit,
+    onFastModeToggle: () -> Unit,
     onSelect: (Long, String) -> Unit,
     onManageProviders: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface
@@ -1936,20 +2106,28 @@ private fun ModelPickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
         ) {
             ReasoningCard(
                 modelName = activeModel ?: "未选择模型",
                 reasoningEffort = reasoningEffort,
+                fastMode = fastMode,
                 onReasoningChange = onReasoningChange,
-                onModelClick = {},
+                onFastModeToggle = onFastModeToggle,
+                onModelClick = {
+                    scope.launch {
+                        if (scrollState.maxValue > 0) {
+                            scrollState.animateScrollTo(scrollState.maxValue)
+                        }
+                    }
+                },
                 onResetEffort = { onReasoningChange("") }
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "拖动上方滑条调整推理强度（自动 = 不发送 reasoning_effort），点击下方模型切换。",
+                text = "拖滑条选推理强度（最右 auto 不发送 reasoning_effort），点闪电切 Fast / Standard，点模型名跳到模型列表。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
