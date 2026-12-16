@@ -1,8 +1,8 @@
 {
-  "versionCode": 39,
-  "versionName": "2.9.1",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.1/Shuliu-v2.9.1.apk",
-  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.1/Shuliu-v2.9.1.apk",
+  "versionCode": 40,
+  "versionName": "2.9.2",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.2/Shuliu-v2.9.2.apk",
+  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.2/Shuliu-v2.9.2.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "视频直传失败不再是「该模型不接受视频直传」这一句空话：素材上传到 /files 失败时会把上游的真实原因（HTTP 码 + 返回内容片段）显示出来，方便判断是中转没开放 Files 接口、Key 权限不够，还是模型不支持 video_read。其余同 2.9.0。"
+  "notes": "发视频时会先弹一条「视频发送方式」提示：直传还是关键帧，以及为什么（协议没启用直传 / 文件超出上限 / 具体协议名）。这样不用猜模型为什么说看不到视频。其余同 2.9.1。"
 }

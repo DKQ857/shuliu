@@ -468,6 +468,28 @@ class ChatViewModel(
                     )
                 }
 
+                // 排障：告诉用户这段视频到底是直传还是关键帧，以及为什么
+                run {
+                    val latestVideo = allMessages.lastOrNull { it.role == "user" }
+                        ?.let { message -> Attachment.decode(message.attachments).firstOrNull { it.isVideo } }
+                    if (latestVideo != null) {
+                        val limit = if (provider.protocol == Provider.PROTOCOL_RESPONSES) {
+                            MediaCapability.MAX_RESPONSES_VIDEO_BYTES
+                        } else {
+                            MediaCapability.MAX_NATIVE_VIDEO_BYTES
+                        }
+                        val sizeMb = latestVideo.size / 1024.0 / 1024.0
+                        val mode = when {
+                            !nativeVideo ->
+                                "关键帧｜协议 ${provider.protocol} 未启用直传"
+                            !MediaCapability.canSendNatively(latestVideo, limit) ->
+                                "关键帧｜文件 ${"%.1f".format(sizeMb)}MB 超出 ${limit / 1024 / 1024}MB 上限"
+                            else -> "直传｜协议 ${provider.protocol}"
+                        }
+                        _notice.tryEmit("视频发送方式：$mode")
+                    }
+                }
+
                 val summaryBlock = conversation.summary.takeIf { it.isNotBlank() }
                     ?.let { "【对话历史摘要】$it" }
                     .orEmpty()
