@@ -1,7 +1,7 @@
 {
-  "versionCode": 33,
-  "versionName": "2.8.1",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.1/Shuliu-v2.8.1.apk",
+  "versionCode": 34,
+  "versionName": "2.8.2",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.2/Shuliu-v2.8.2.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "推理卡片重做：滑条加入动态流星光效，颜色按位置连续过渡（拖动不再跳色），滑轨铺满整行、拉到最右不再留空；五档改为英文 low / medium / high / max / auto，最右为 auto（不发送 reasoning_effort）；闪电图标改为速度开关，点按在 Fast（service_tier=priority）与 Standard 之间切换，接口不认该字段时自动按 Standard 重发；点上方模型名直接跳到模型列表切换。"
+  "notes": "切换模型面板改为供应商优先：先列供应商名称，点一下展开该供应商下的模型，当前供应商带圆点标记，默认展开当前正在用的那个；闪电速度开关切到 Fast 时变成金黄色。"
 }

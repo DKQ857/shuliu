@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Description
@@ -111,6 +112,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Shape
@@ -1842,20 +1844,14 @@ private fun ReasoningCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(onClick = onFastModeToggle)
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Bolt,
-                        contentDescription = "速度档位",
-                        tint = if (fastMode) Color(0xFFB8FF3C) else Color(0xFF7C8A93),
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Text(
-                        text = if (fastMode) "Fast" else "Standard",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 8.sp,
-                        color = if (fastMode) Color(0xFFB8FF3C) else Color(0xFF7C8A93)
+                        imageVector = Icons.Outlined.Bolt,
+                        contentDescription = if (fastMode) "速度：Fast" else "速度：Standard",
+                        tint = if (fastMode) Color(0xFFFFC53D) else Color(0xFFE6EAF0),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Row(
@@ -2097,6 +2093,9 @@ private fun ModelPickerSheet(
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
+    var expandedProviders by remember(activeProviderId) {
+        mutableStateOf(setOfNotNull(activeProviderId))
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2127,7 +2126,7 @@ private fun ModelPickerSheet(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "拖滑条选推理强度（最右 auto 不发送 reasoning_effort），点闪电切 Fast / Standard，点模型名跳到模型列表。",
+                text = "拖滑条选推理强度（最右 auto 不发送 reasoning_effort），点闪电切 Fast / Standard，点供应商展开模型。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2143,29 +2142,87 @@ private fun ModelPickerSheet(
                     modifier = Modifier.padding(vertical = 16.dp)
                 )
             } else {
-                providers.forEach { provider ->
+                Row(
+                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = provider.name,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
+                        text = "切换模型",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    val models = provider.modelList
-                    if (models.isEmpty()) {
-                        Text(
-                            text = "未设置模型",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp)
-                        )
+                }
+                providers.forEach { provider ->
+                    val expanded = provider.id in expandedProviders
+                    val isActiveProvider = provider.id == activeProviderId
+                    Surface(
+                        onClick = {
+                            expandedProviders = if (expanded) {
+                                expandedProviders - provider.id
+                            } else {
+                                expandedProviders + provider.id
+                            }
+                        },
+                        color = if (isActiveProvider) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
+                        } else {
+                            Color.Transparent
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = provider.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isActiveProvider) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ChevronRight,
+                                contentDescription = if (expanded) "收起" else "展开",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .rotate(if (expanded) 90f else 0f)
+                            )
+                        }
                     }
-                    models.forEach { model ->
-                        val selected = provider.id == activeProviderId && model == activeModel
-                        ModelRow(
-                            model = model,
-                            selected = selected,
-                            onClick = { onSelect(provider.id, model) }
-                        )
+                    AnimatedVisibility(visible = expanded) {
+                        Column {
+                            val models = provider.modelList
+                            if (models.isEmpty()) {
+                                Text(
+                                    text = "未设置模型",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)
+                                )
+                            }
+                            models.forEach { model ->
+                                val selected = isActiveProvider && model == activeModel
+                                ModelRow(
+                                    model = model,
+                                    selected = selected,
+                                    onClick = { onSelect(provider.id, model) }
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                        }
                     }
                 }
             }
