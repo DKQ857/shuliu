@@ -1,8 +1,8 @@
 {
-  "versionCode": 37,
-  "versionName": "2.8.5",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.5/Shuliu-v2.8.5.apk",
-  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.8.5/Shuliu-v2.8.5.apk",
+  "versionCode": 38,
+  "versionName": "2.9.0",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.0/Shuliu-v2.9.0.apk",
+  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.0/Shuliu-v2.9.0.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "自动检测更新修好了：之前读版本文档被 CDN 缓存卡住，发版后应用一直以为是最新；现在每次检查带时间戳、6 小时内自动查一次，下载优先走 Gitee 直链，更快。视频直传同时附 3 张关键帧：接口把原视频丢掉也能看见画面，文案也改得更明确。"
+  "notes": "这次是交互层的一次大升级：①语音对话——长按麦克风进入，说一句自动发出去、答完自动朗读、读完自动接着听，不用 Realtime 接口也不额外花钱；②模式预设——编程/翻译/写作/快查四个内置模式，提示词、温度、推理档、工具开关一次切换，设置页可新建编辑；③@引用——输入框左侧 @ 按钮把模型写出的文件挂到这条消息上，让它接着改；④长按发送可临时换模型，只影响这一条；⑤报错改成能照着做的人话（401/429/超时/上下文超长等13类）；⑥新增 Responses 协议通道，支持音视频直传与工具调用，AI快站的 gpt-6.3-astra 这类只走 Responses 的模型现在能真正看到画面和听到声音。"
 }
