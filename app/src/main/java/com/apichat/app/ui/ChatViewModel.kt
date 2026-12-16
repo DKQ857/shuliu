@@ -14,6 +14,7 @@ import com.apichat.app.api.ApiTool
 import com.apichat.app.api.ApiToolCall
 import com.apichat.app.api.ChatApi
 import com.apichat.app.api.ChatParams
+import com.apichat.app.api.ErrorText
 import com.apichat.app.api.StreamEvent
 import com.apichat.app.api.VideoApi
 import com.apichat.app.api.VideoEvent
@@ -22,6 +23,7 @@ import com.apichat.app.api.WebSearch
 import com.apichat.app.data.Attachment
 import com.apichat.app.data.AttachmentStore
 import com.apichat.app.data.ChatRepository
+import com.apichat.app.data.ChatPreset
 import com.apichat.app.data.Conversation
 import com.apichat.app.data.FileVault
 import com.apichat.app.data.GroupParticipant
@@ -136,6 +138,51 @@ class ChatViewModel(
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     private var generationJob: Job? = null
+
+    private val _activePresetId = MutableStateFlow<Long?>(null)
+
+    /** 当前生效的模式预设，null 表示跟随全局设置 */
+    val activePresetId: StateFlow<Long?> = _activePresetId.asStateFlow()
+
+    fun selectPreset(id: Long?) {
+        _activePresetId.value = id
+    }
+
+    fun currentPreset(): ChatPreset? =
+        _activePresetId.value?.let { id -> settings.presets.firstOrNull { it.id == id } }
+
+    /** 本条消息的引用块：把 @ 选中的文件内容注入系统提示 */
+    private var pendingQuote: String = ""
+
+    private val _quotedNames = MutableStateFlow<List<String>>(emptyList())
+    val quotedNames: StateFlow<List<String>> = _quotedNames.asStateFlow()
+
+    fun applyQuotes(names: List<String>) {
+        _quotedNames.value = names
+        pendingQuote = quoteBlockFor(names)
+    }
+
+    fun clearQuotes() {
+        _quotedNames.value = emptyList()
+        pendingQuote = ""
+    }
+
+    /** 可 @ 引用的文件：目前是模型写出的文件产物 */
+    fun quoteCandidates(): List<String> =
+        runCatching { FileVault.list(settings.appContext).map { it.name } }.getOrDefault(emptyList())
+
+    private fun quoteBlockFor(names: List<String>): String {
+        if (names.isEmpty()) return ""
+        val context = settings.appContext
+        val parts = names.mapNotNull { name ->
+            val (content, _) = runCatching { FileVault.read(context, name) }.getOrNull() ?: (null to false)
+            if (content.isNullOrBlank()) null else "【引用文件：$name】\n$content"
+        }
+        return parts.joinToString("\n\n")
+    }
+
+    /** 长按发送时临时指定的模型：只作用于紧接着的一次生成，不写回会话 */
+    private var pendingModelOverride: Pair<Long, String>? = null
 
     /** 识图模型失败只提示一次，避免刷屏 */
     private var visionWarned = false
@@ -296,6 +343,12 @@ class ChatViewModel(
         }
     }
 
+    /** 长按发送：本条消息临时用另一个模型，不改会话默认模型，历史上下文照常带入 */
+    fun sendWithOverride(providerId: Long, model: String) {
+        pendingModelOverride = providerId to model
+        send()
+    }
+
     fun regenerate() {
         val id = _currentId.value ?: return
         if (_isStreaming.value) return
@@ -343,16 +396,21 @@ class ChatViewModel(
                 startGroupGeneration(conversationId, conversation, conversation.participantList)
                 return@launch
             }
-            val provider = resolveProvider(conversation)
+            val provider = pendingModelOverride
+                ?.let { override -> providers.value.firstOrNull { it.id == override.first } }
+                ?: resolveProvider(conversation)
             if (provider == null) {
+                pendingModelOverride = null
                 _notice.tryEmit("请先在“供应商管理”中添加一个 API 供应商")
                 return@launch
             }
             if (provider.apiKey.isBlank()) {
+                pendingModelOverride = null
                 _notice.tryEmit("供应商“${provider.name}”还没有填写 API Key")
                 return@launch
             }
-            val model = resolveModel(conversation, provider)
+            val model = pendingModelOverride?.second ?: resolveModel(conversation, provider)
+            pendingModelOverride = null
             if (model.isBlank()) {
                 _notice.tryEmit("请为供应商“${provider.name}”添加至少一个模型")
                 return@launch
@@ -415,6 +473,12 @@ class ChatViewModel(
                     .orEmpty()
 
                 val latestUserText = allMessages.lastOrNull { it.role == "user" }?.content.orEmpty()
+
+                // 模式预设：提示词 / 温度 / 推理档 / 工具开关整轮生效，不改全局设置
+                val preset = currentPreset()
+                val presetPrompt = preset?.prompt?.takeIf { it.isNotBlank() }
+                    ?.let { "【模式：${preset.name}】\n$it" }
+                    .orEmpty()
                 val recalled = if (settings.memoryEnabled && latestUserText.isNotBlank()) {
                     withContext(Dispatchers.IO) {
                         MemoryEngine.recall(repository.getMemories(), latestUserText)
@@ -437,20 +501,30 @@ class ChatViewModel(
                     }
                 }
 
-                val (tools, toolExecutor) = toolsConfig()
+                val (tools, toolExecutor) = toolsConfig(preset?.webSearch, preset?.fileTools)
                 var params = ChatParams(
                     model = model,
                     messages = history,
-                    systemPrompt = listOf(settings.systemPrompt, ABILITY_LIMITS, summaryBlock, memoryBlock)
+                    systemPrompt = listOf(
+                        settings.systemPrompt,
+                        presetPrompt,
+                        ABILITY_LIMITS,
+                        summaryBlock,
+                        memoryBlock,
+                        pendingQuote
+                    )
                         .filter { it.isNotBlank() }
                         .joinToString("\n\n"),
-                    temperature = settings.temperature,
+                    temperature = preset?.temperature ?: settings.temperature,
                     maxTokens = settings.maxTokens,
-                    reasoningEffort = settings.reasoningEffort,
+                    reasoningEffort = preset?.effort?.takeIf { it.isNotBlank() }
+                        ?: settings.reasoningEffort,
                     serviceTier = if (settings.fastMode) "priority" else "",
                     tools = tools,
                     executeTool = toolExecutor
                 )
+                pendingQuote = ""
+                _quotedNames.value = emptyList()
                 var retried = false
                 while (true) {
                     var retry = false
@@ -638,7 +712,7 @@ class ChatViewModel(
             }
 
             if (failure != null && !cancelled) {
-                _notice.tryEmit(failure!!)
+                _notice.tryEmit(ErrorText.friendly(failure))
             }
         }
     }
@@ -810,7 +884,7 @@ class ChatViewModel(
         }
 
         if (!cancelled) {
-            lastFailure?.let { _notice.tryEmit(it) }
+            lastFailure?.let { _notice.tryEmit(ErrorText.friendly(it)) }
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { generateImageDigests(conversationId, targets.first().first, targets.first().second) }
             }
@@ -1493,11 +1567,14 @@ class ChatViewModel(
 
     // ------------------------------------------------------------ 模型选择
 
-    /** 汇总所有可用工具：联网搜索 + 文件读写 */
-    private fun toolsConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
-        val (searchTools, searchExec) = searchConfig()
-        val (fileTools, fileExec) = fileConfig()
-        val tools = searchTools + fileTools
+    /** 汇总所有可用工具：联网搜索 + 文件读写；参数用于模式预设临时覆盖开关 */
+    private fun toolsConfig(
+        webSearch: Boolean? = null,
+        fileTools: Boolean? = null
+    ): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        val (searchTools, searchExec) = searchConfig(webSearch)
+        val (fileToolsList, fileExec) = fileConfig(fileTools)
+        val tools = searchTools + fileToolsList
         if (tools.isEmpty()) return emptyList<ApiTool>() to null
         val executor: suspend (ApiToolCall) -> String = { call ->
             when (call.name) {
@@ -1513,8 +1590,8 @@ class ChatViewModel(
      * 文件工具：模型可以把结果写成文件交付，也可以读回自己写过的文件。
      * 统一落在应用私有 outputs 目录，只能写文本。
      */
-    private fun fileConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
-        if (!settings.fileToolsEnabled) return emptyList<ApiTool>() to null
+    private fun fileConfig(forceOn: Boolean? = null): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        if (!(forceOn ?: settings.fileToolsEnabled)) return emptyList<ApiTool>() to null
         val context = settings.appContext
 
         val writeTool = ApiTool(
@@ -1606,8 +1683,8 @@ class ChatViewModel(
      * 联网搜索工具：开启且填写了搜索 Key 时，向模型暴露 web_search 工具，
      * 由模型自行决定是否搜索、搜索什么。
      */
-    private fun searchConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
-        if (!settings.webSearchEnabled) return emptyList<ApiTool>() to null
+    private fun searchConfig(forceOn: Boolean? = null): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        if (!(forceOn ?: settings.webSearchEnabled)) return emptyList<ApiTool>() to null
         val apiKey = settings.searchApiKey.trim()
         if (apiKey.isBlank()) return emptyList<ApiTool>() to null
 

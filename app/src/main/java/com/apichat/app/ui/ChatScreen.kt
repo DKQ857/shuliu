@@ -24,7 +24,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,6 +149,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.data.Attachment
 import com.apichat.app.data.AttachmentStore
+import com.apichat.app.data.ChatPreset
 import com.apichat.app.data.Conversation
 import com.apichat.app.data.Message
 import com.apichat.app.data.Provider
@@ -179,6 +182,13 @@ fun ChatScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showModelSheet by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
+    var showVoiceChat by remember { mutableStateOf(false) }
+    var showQuoteSheet by remember { mutableStateOf(false) }
+    val presets = viewModel.settings.presets
+    val activePresetId by viewModel.activePresetId.collectAsStateWithLifecycle()
+    val quotedNames by viewModel.quotedNames.collectAsStateWithLifecycle()
+    // 长按发送时为「仅本条消息」临时选模型
+    var temporaryModelPick by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -325,10 +335,29 @@ fun ChatScreen(
                 justSent = true
                 viewModel.send()
             },
+            onSendLongPress = {
+                when {
+                    isGroup -> onEditGroup()
+                    providers.isEmpty() -> onOpenProviders()
+                    else -> {
+                        temporaryModelPick = true
+                        showModelSheet = true
+                    }
+                }
+            },
             onStop = viewModel::stopGeneration,
             onAttach = { showAttachSheet = true },
             onVoice = startVoiceInput,
-            onRemoveAttachment = viewModel::removePendingAttachment
+            onVoiceChat = { showVoiceChat = true },
+            onRemoveAttachment = viewModel::removePendingAttachment,
+            presets = presets,
+            activePresetId = activePresetId,
+            onPresetSelect = { preset ->
+                viewModel.selectPreset(if (activePresetId == preset.id) null else preset.id)
+            },
+            quotedNames = quotedNames,
+            onQuoteClick = { showQuoteSheet = true },
+            onClearQuote = { viewModel.clearQuotes() }
         )
     }
 
@@ -411,14 +440,40 @@ fun ChatScreen(
             onReasoningChange = { viewModel.settings.updateReasoningEffort(it) },
             onFastModeToggle = { viewModel.settings.updateFastMode(!viewModel.settings.fastMode) },
             onSelect = { providerId, model ->
-                viewModel.selectModel(providerId, model)
+                val temporary = temporaryModelPick
+                temporaryModelPick = false
                 showModelSheet = false
+                if (temporary) {
+                    viewModel.sendWithOverride(providerId, model)
+                } else {
+                    viewModel.selectModel(providerId, model)
+                }
             },
             onManageProviders = {
                 showModelSheet = false
+                temporaryModelPick = false
                 onOpenProviders()
             },
-            onDismiss = { showModelSheet = false }
+            onDismiss = {
+                showModelSheet = false
+                temporaryModelPick = false
+            }
+        )
+    }
+
+    if (showVoiceChat) {
+        VoiceChatDialog(viewModel = viewModel, onClose = { showVoiceChat = false })
+    }
+
+    if (showQuoteSheet) {
+        QuotePickerDialog(
+            candidates = remember(showQuoteSheet) { viewModel.quoteCandidates() },
+            preselected = quotedNames,
+            onDismiss = { showQuoteSheet = false },
+            onConfirm = { names ->
+                if (names.isEmpty()) viewModel.clearQuotes() else viewModel.applyQuotes(names)
+                showQuoteSheet = false
+            }
         )
     }
 
@@ -1225,6 +1280,7 @@ private fun ReasoningBlock(text: String, streaming: Boolean) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatInputBar(
     input: String,
@@ -1237,10 +1293,18 @@ private fun ChatInputBar(
     onModelClick: () -> Unit,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
+    onSendLongPress: () -> Unit,
     onStop: () -> Unit,
     onAttach: () -> Unit,
     onVoice: () -> Unit,
-    onRemoveAttachment: (String) -> Unit
+    onVoiceChat: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    presets: List<ChatPreset> = emptyList(),
+    activePresetId: Long? = null,
+    onPresetSelect: (ChatPreset) -> Unit = {},
+    quotedNames: List<String> = emptyList(),
+    onQuoteClick: () -> Unit = {},
+    onClearQuote: () -> Unit = {}
 ) {
     val hasContent = input.isNotBlank() || attachments.isNotEmpty()
     // 与 AppBackground 保持一致：浅色纯白、深色深底，避免输入区出现色块
@@ -1250,6 +1314,56 @@ private fun ChatInputBar(
 
     Surface(color = pageBg) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            if (presets.isNotEmpty() || quotedNames.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(start = 14.dp, end = 14.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (quotedNames.isNotEmpty()) {
+                        Surface(
+                            onClick = onClearQuote,
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "已引用 ${quotedNames.size} 个文件 ✕",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    presets.forEach { preset ->
+                        val active = preset.id == activePresetId
+                        Surface(
+                            onClick = { onPresetSelect(preset) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            } else {
+                                Color.Transparent
+                            }
+                        ) {
+                            Text(
+                                text = listOf(preset.emoji, preset.name)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                }
+            }
             if (attachments.isNotEmpty()) {
                 Row(
                     modifier = Modifier
@@ -1329,6 +1443,26 @@ private fun ChatInputBar(
                                 }
                             }
                             Spacer(Modifier.width(6.dp))
+                            Surface(
+                                onClick = onQuoteClick,
+                                enabled = !isStreaming,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = "@",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (quotedNames.isEmpty()) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else {
+                                            MaterialTheme.colorScheme.primary
+                                        }
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
                         }
 
                         Surface(
@@ -1385,34 +1519,40 @@ private fun ChatInputBar(
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            hasContent -> FilledIconButton(
-                                onClick = onSend,
-                                modifier = Modifier.size(40.dp),
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
+                            hasContent -> Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .combinedClickable(
+                                        onClick = onSend,
+                                        onLongClick = onSendLongPress
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.ArrowUpward,
-                                    contentDescription = "发送",
+                                    contentDescription = "发送（长按选临时模型）",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
-                            else -> Surface(
-                                onClick = onVoice,
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                                modifier = Modifier.size(40.dp)
+                            else -> Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        onClick = onVoice,
+                                        onLongClick = onVoiceChat
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Mic,
-                                        contentDescription = "语音输入",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.Mic,
+                                    contentDescription = "语音输入（长按语音对话）",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(21.dp)
+                                )
                             }
                         }
                     }

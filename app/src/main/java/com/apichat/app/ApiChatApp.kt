@@ -23,6 +23,7 @@ class ApiChatApp : Application() {
         settings = SettingsStore(this)
         val dao = AppDatabase.get(this).chatDao()
         repository = ChatRepository(dao)
+        settings.seedPresetsIfEmpty()
         seedDefaultProviders(dao)
     }
 

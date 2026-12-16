@@ -14,14 +14,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -45,6 +52,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.BuildConfig
+import com.apichat.app.data.ChatPreset
 import com.apichat.app.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,6 +75,18 @@ fun SettingsScreen(
     var systemPrompt by remember { mutableStateOf(settings.systemPrompt) }
     var searchKeyDraft by remember { mutableStateOf("") }
     var editingSearchKey by remember { mutableStateOf(settings.searchApiKey.isBlank()) }
+    var editingPreset by remember { mutableStateOf<ChatPreset?>(null) }
+
+    editingPreset?.let { preset ->
+        PresetEditorDialog(
+            origin = preset.takeIf { it.id != 0L },
+            onDismiss = { editingPreset = null },
+            onSave = { saved ->
+                settings.savePreset(saved)
+                editingPreset = null
+            }
+        )
+    }
 
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
@@ -103,6 +123,59 @@ fun SettingsScreen(
                         selected = settings.themeMode == SettingsStore.THEME_DARK,
                         onClick = { settings.updateThemeMode(SettingsStore.THEME_DARK) }
                     )
+                }
+            }
+
+            SettingsSection(title = "模式预设") {
+                Text(
+                    text = "把提示词、温度、推理档和工具开关打包成一个模式，聊天页顶部一键切换。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                settings.presets.forEach { preset ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { editingPreset = preset }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = listOf(preset.emoji, preset.name)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = buildString {
+                                append(preset.effort.ifBlank { "跟随" })
+                                preset.temperature?.let { append(" · ${String.format(Locale.US, "%.1f", it)}") }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        IconButton(onClick = { settings.deletePreset(preset.id) }) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "删除",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { editingPreset = ChatPreset(id = 0L, name = "") },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("新建模式") }
+                    OutlinedButton(
+                        onClick = { settings.seedPresetsIfEmpty() },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("恢复默认") }
                 }
             }
 

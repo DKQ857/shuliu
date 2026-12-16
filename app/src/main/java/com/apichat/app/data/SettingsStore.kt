@@ -75,8 +75,32 @@ class SettingsStore(context: Context) {
     var searchApiKey by mutableStateOf(prefs.getString(KEY_SEARCH_API_KEY, "") ?: "")
         private set
 
+    /** 模式预设列表 */
+    var presets by mutableStateOf(ChatPreset.decode(prefs.getString(KEY_PRESETS, null)))
+        private set
+
     val isSeeded: Boolean
         get() = prefs.getBoolean(KEY_SEEDED, false)
+
+    fun savePreset(preset: ChatPreset) {
+        val current = presets.toMutableList()
+        val index = current.indexOfFirst { it.id == preset.id }
+        if (index >= 0) current[index] = preset else current.add(preset)
+        updatePresets(current)
+    }
+
+    fun deletePreset(id: Long) {
+        updatePresets(presets.filterNot { it.id == id })
+    }
+
+    fun seedPresetsIfEmpty() {
+        if (presets.isEmpty()) updatePresets(ChatPreset.builtins())
+    }
+
+    private fun updatePresets(list: List<ChatPreset>) {
+        presets = list
+        prefs.edit().putString(KEY_PRESETS, ChatPreset.encode(list)).apply()
+    }
 
     fun markSeeded() {
         prefs.edit().putBoolean(KEY_SEEDED, true).apply()
@@ -199,6 +223,7 @@ class SettingsStore(context: Context) {
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_API_KEY = "search_api_key"
         private const val KEY_SEEDED = "seeded"
+        private const val KEY_PRESETS = "chat_presets"
         private const val KEY_MEMORY_ENABLED = "memory_enabled"
         private const val KEY_MEMORY_AUTO = "memory_auto_write"
         private const val KEY_UPDATE_CHECK = "last_update_check"
