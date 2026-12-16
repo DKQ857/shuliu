@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.apichat.app.BuildConfig
 import com.apichat.app.api.ApiAudio
+import com.apichat.app.api.ApiVideo
+import com.apichat.app.api.MediaCapability
 import com.apichat.app.api.ApiImage
 import com.apichat.app.api.ApiMessage
 import com.apichat.app.api.ApiTool
@@ -373,11 +375,18 @@ class ChatViewModel(
                     repository.getMessages(conversationId)
                         .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotBlank()) }
                 }
-                val history = withContext(Dispatchers.IO) {
+                val supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC
+                var nativeVideo = MediaCapability.supportsNativeVideo(
+                    provider,
+                    model,
+                    force = settings.videoDirect
+                )
+                var history = withContext(Dispatchers.IO) {
                     buildHistory(
                         allMessages,
                         conversation.summarizedUpTo,
-                        supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC
+                        supportsAudio = supportsAudio,
+                        nativeVideo = nativeVideo
                     )
                 }
 
@@ -409,7 +418,7 @@ class ChatViewModel(
                 }
 
                 val (tools, toolExecutor) = searchConfig()
-                val params = ChatParams(
+                var params = ChatParams(
                     model = model,
                     messages = history,
                     systemPrompt = listOf(settings.systemPrompt, ABILITY_LIMITS, summaryBlock, memoryBlock)
@@ -441,6 +450,26 @@ class ChatViewModel(
                             }
                             StreamEvent.Completed -> Unit
                         }
+                    }
+                    // 供应商声称支持视频但实际拒收：退回关键帧再试一次
+                    if (failure != null && nativeVideo && _streamingText.value.isBlank() &&
+                        MediaCapability.looksLikeVideoRejection(failure!!)
+                    ) {
+                        nativeVideo = false
+                        history = withContext(Dispatchers.IO) {
+                            buildHistory(
+                                allMessages,
+                                conversation.summarizedUpTo,
+                                supportsAudio = supportsAudio,
+                                nativeVideo = false
+                            )
+                        }
+                        params = params.copy(messages = history)
+                        failure = null
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                        _notice.tryEmit("该模型不接受视频直传，已改用关键帧")
+                        continue
                     }
                     if (!retry) break
                     retried = true
@@ -728,7 +757,8 @@ class ChatViewModel(
         all: List<Message>,
         summarizedUpTo: Long,
         speakerNames: Boolean = false,
-        supportsAudio: Boolean = true
+        supportsAudio: Boolean = true,
+        nativeVideo: Boolean = false
     ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
@@ -767,6 +797,7 @@ class ChatViewModel(
             if (message.content.isNotBlank()) parts += message.content
             val images = mutableListOf<ApiImage>()
             val audios = mutableListOf<ApiAudio>()
+            val videos = mutableListOf<ApiVideo>()
             val isLatestUser = message.role == "user" && message.id == latestUser?.id
 
             attachments.forEach { attachment ->
@@ -788,7 +819,15 @@ class ChatViewModel(
                         val duration = AttachmentStore.durationText(attachment.durationMs)
                         val header = "【视频：${attachment.name}" +
                             (if (duration.isNotBlank()) "，时长 $duration" else "") + "】"
-                        if (isLatestUser) {
+                        if (isLatestUser && nativeVideo && MediaCapability.canSendNatively(attachment)) {
+                            val base64 = AttachmentStore.readBase64(attachment.path)
+                            if (base64 != null) {
+                                videos += ApiVideo(attachment.mime, base64)
+                                parts += header + "（视频原文件已随消息上传，请直接按视频理解）"
+                            } else {
+                                parts += header + "（视频读取失败）"
+                            }
+                        } else if (isLatestUser) {
                             val frames = AttachmentStore.existingFrames(attachment)
                             val picked = frames.take(MAX_VIDEO_FRAMES_IN_CONTEXT)
                             picked.forEach { path ->
@@ -836,12 +875,15 @@ class ChatViewModel(
                 }
             }
 
-            if (parts.any { it.isNotBlank() } || images.isNotEmpty() || audios.isNotEmpty()) {
+            if (parts.any { it.isNotBlank() } || images.isNotEmpty() ||
+                audios.isNotEmpty() || videos.isNotEmpty()
+            ) {
                 result += ApiMessage(
                     role = message.role,
                     content = parts.filter { it.isNotBlank() }.joinToString("\n\n"),
                     images = images,
-                    audios = audios
+                    audios = audios,
+                    videos = videos
                 )
             }
         }

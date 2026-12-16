@@ -52,6 +52,10 @@ class SettingsStore(context: Context) {
     var visionModel by mutableStateOf(prefs.getString(KEY_VISION_MODEL, "") ?: "")
         private set
 
+    /** 视频直传：开启后按供应商能力把原始视频发给模型，关闭则一律用关键帧 */
+    var videoDirect by mutableStateOf(prefs.getBoolean(KEY_VIDEO_DIRECT, false))
+        private set
+
     /** 联网搜索：允许模型自行调用搜索工具 */
     var webSearchEnabled by mutableStateOf(prefs.getBoolean(KEY_WEB_SEARCH, false))
         private set
@@ -130,6 +134,11 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
+    fun updateVideoDirect(value: Boolean) {
+        videoDirect = value
+        prefs.edit().putBoolean(KEY_VIDEO_DIRECT, value).apply()
+    }
+
     fun updateWebSearchEnabled(value: Boolean) {
         webSearchEnabled = value
         prefs.edit().putBoolean(KEY_WEB_SEARCH, value).apply()
@@ -162,6 +171,7 @@ class SettingsStore(context: Context) {
         private const val KEY_DEFAULT_MODEL = "default_model"
         private const val KEY_VISION_PROVIDER = "vision_provider"
         private const val KEY_VISION_MODEL = "vision_model"
+        private const val KEY_VIDEO_DIRECT = "video_direct"
         private const val KEY_WEB_SEARCH = "web_search_enabled"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_API_KEY = "search_api_key"

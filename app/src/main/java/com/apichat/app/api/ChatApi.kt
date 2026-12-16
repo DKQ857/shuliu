@@ -29,11 +29,15 @@ data class ApiImage(val mime: String, val base64: String)
 /** 音频输入：OpenAI 兼容协议用 input_audio 段落 */
 data class ApiAudio(val mime: String, val base64: String)
 
+/** 原生视频输入：OpenAI 兼容协议用 video_url 段落（仅部分供应商/模型支持） */
+data class ApiVideo(val mime: String, val base64: String)
+
 data class ApiMessage(
     val role: String,
     val content: String,
     val images: List<ApiImage> = emptyList(),
-    val audios: List<ApiAudio> = emptyList()
+    val audios: List<ApiAudio> = emptyList(),
+    val videos: List<ApiVideo> = emptyList()
 )
 
 /** 提供给模型的工具定义，parameters 为 JSON Schema */
@@ -210,7 +214,9 @@ object ChatApi {
             put(JSONObject().put("role", "system").put("content", params.systemPrompt))
         }
         params.messages.forEach { message ->
-            val content: Any = if (message.images.isEmpty() && message.audios.isEmpty()) {
+            val content: Any = if (
+                message.images.isEmpty() && message.audios.isEmpty() && message.videos.isEmpty()
+            ) {
                 message.content
             } else {
                 JSONArray().apply {
@@ -239,6 +245,19 @@ object ChatApi {
                                     JSONObject()
                                         .put("data", audio.base64)
                                         .put("format", audioFormat(audio.mime))
+                                )
+                        )
+                    }
+                    message.videos.forEach { video ->
+                        put(
+                            JSONObject()
+                                .put("type", "video_url")
+                                .put(
+                                    "video_url",
+                                    JSONObject().put(
+                                        "url",
+                                        "data:${video.mime};base64,${video.base64}"
+                                    )
                                 )
                         )
                     }

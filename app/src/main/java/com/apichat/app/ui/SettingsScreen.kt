@@ -338,6 +338,36 @@ fun SettingsScreen(
                 )
             }
 
+            SettingsSection(title = "视频附件") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "视频直传",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "把原始视频直接发给模型（video_url）。豆包、通义等已知支持的模型会自动直传；打开后对任意 OpenAI 兼容接口放行，失败会自动回退关键帧。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.videoDirect,
+                        onCheckedChange = { settings.updateVideoDirect(it) }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "直传上限 15 MB；更大的视频或模型不支持时，仍按 6 张关键帧发送。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             SettingsSection(title = "联网搜索") {
                 Text(
                     text = "开启后，模型会在需要实时信息时自行调用搜索工具；搜索服务需单独申请 API Key。",

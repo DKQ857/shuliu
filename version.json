@@ -3,5 +3,5 @@
   "versionName": "2.8.0",
   "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.0/Shuliu-v2.8.0.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增视频与音频附件：视频自动抽取关键帧让模型理解画面、支持 6 个均匀采样帧，音视频可在聊天中直接播放；音频以 input_audio 形式发给支持音频的模型（如 qwen-omni、gpt-4o-audio）；视频上限 200MB、音频 10MB，视频描述会缓存为文字避免重复上传。"
+  "notes": "视频附件升级：支持 video_url 直传（豆包 Seed、通义 Qwen-VL 等自动识别，设置里可对所有 OpenAI 兼容接口强制开启），不支持或超过 15MB 时自动回退为 6 张关键帧；生成过程中可自由上滑查看历史，不再被强行拉回底部；模型选择面板改为卡片式，含五档推理强度光晕滑条。"
 }
