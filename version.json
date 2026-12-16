@@ -1,7 +1,7 @@
 {
-  "versionCode": 34,
-  "versionName": "2.8.2",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.2/Shuliu-v2.8.2.apk",
+  "versionCode": 35,
+  "versionName": "2.8.3",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.3/Shuliu-v2.8.3.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "切换模型面板改为供应商优先：先列供应商名称，点一下展开该供应商下的模型，当前供应商带圆点标记，默认展开当前正在用的那个；闪电速度开关切到 Fast 时变成金黄色。"
+  "notes": "公式不再裸露：\\frac、\\sqrt、上下标、希腊字母等 LaTeX 自动转成可读的数学写法，独立公式居中显示。新增「文件产物」：模型可以用 file_write 写文档/清单/代码并保存，file_read 读回、file_list 列目录，侧边栏进入后可打开、分享、导出到下载目录。识图优先用当前模型，看不了才用外接视觉模型描述。"
 }

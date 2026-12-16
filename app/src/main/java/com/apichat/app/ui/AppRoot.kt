@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
-private enum class AppScreen { Chat, Providers, Settings, Memory, GroupNew }
+private enum class AppScreen { Chat, Providers, Settings, Memory, GroupNew, Files }
 
 @Composable
 fun AppRoot(viewModel: ChatViewModel) {
@@ -79,6 +79,10 @@ fun AppRoot(viewModel: ChatViewModel) {
                             scope.launch { drawerState.close() }
                             screen = AppScreen.Memory
                         },
+                        onOpenFiles = {
+                            scope.launch { drawerState.close() }
+                            screen = AppScreen.Files
+                        },
                         onNewGroup = {
                             groupEditId = null
                             scope.launch { drawerState.close() }
@@ -116,6 +120,8 @@ fun AppRoot(viewModel: ChatViewModel) {
                 viewModel = viewModel,
                 onBack = { screen = if (memoryFromSettings) AppScreen.Settings else AppScreen.Chat }
             )
+
+            AppScreen.Files -> FilesScreen(onBack = { screen = AppScreen.Chat })
 
             AppScreen.GroupNew -> GroupCreateScreen(
                 viewModel = viewModel,

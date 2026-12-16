@@ -23,6 +23,7 @@ import com.apichat.app.data.Attachment
 import com.apichat.app.data.AttachmentStore
 import com.apichat.app.data.ChatRepository
 import com.apichat.app.data.Conversation
+import com.apichat.app.data.FileVault
 import com.apichat.app.data.GroupParticipant
 import com.apichat.app.data.Memory
 import com.apichat.app.data.MemoryEngine
@@ -369,6 +370,7 @@ class ChatViewModel(
             _streamingStatus.value = ""
             var failure: String? = null
             var cancelled = false
+            var needDigest = false
 
             try {
                 val allMessages = withContext(Dispatchers.IO) {
@@ -381,12 +383,25 @@ class ChatViewModel(
                     model,
                     force = settings.videoDirect
                 )
+                // 视觉优先：当前模型自己会看图就直接发原图，只有它看不了才交给外接视觉模型描述
+                val canSeeImage = MediaCapability.supportsNativeImage(provider, model) != false
+                var nativeImage = canSeeImage
+                val imageMessageCount = allMessages.count { message ->
+                    Attachment.decode(message.attachments).any { it.isImage || it.isVideo }
+                }
+                needDigest = !canSeeImage || imageMessageCount > 1
+                if (!nativeImage) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { generateImageDigests(conversationId, provider, model) }
+                    }
+                }
                 var history = withContext(Dispatchers.IO) {
                     buildHistory(
                         allMessages,
                         conversation.summarizedUpTo,
                         supportsAudio = supportsAudio,
-                        nativeVideo = nativeVideo
+                        nativeVideo = nativeVideo,
+                        nativeImage = nativeImage
                     )
                 }
 
@@ -417,7 +432,7 @@ class ChatViewModel(
                     }
                 }
 
-                val (tools, toolExecutor) = searchConfig()
+                val (tools, toolExecutor) = toolsConfig()
                 var params = ChatParams(
                     model = model,
                     messages = history,
@@ -472,6 +487,30 @@ class ChatViewModel(
                         _notice.tryEmit("该模型不接受视频直传，已改用关键帧")
                         continue
                     }
+                    // 模型实际不收图片：改用视觉模型写描述，再以纯文本重发一次
+                    if (failure != null && nativeImage && _streamingText.value.isBlank() &&
+                        MediaCapability.looksLikeImageRejection(failure!!)
+                    ) {
+                        nativeImage = false
+                        withContext(Dispatchers.IO) {
+                            runCatching { generateImageDigests(conversationId, provider, model) }
+                        }
+                        history = withContext(Dispatchers.IO) {
+                            buildHistory(
+                                allMessages,
+                                conversation.summarizedUpTo,
+                                supportsAudio = supportsAudio,
+                                nativeVideo = nativeVideo,
+                                nativeImage = false
+                            )
+                        }
+                        params = params.copy(messages = history)
+                        failure = null
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                        _notice.tryEmit("该模型不接受图片输入，已改用视觉模型生成描述后重发")
+                        continue
+                    }
                     // 接口不认 service_tier（Fast）：去掉该字段按 Standard 重发一次
                     if (failure != null && params.serviceTier.isNotBlank() &&
                         _streamingText.value.isBlank() && looksLikeServiceTierRejection(failure!!)
@@ -481,6 +520,17 @@ class ChatViewModel(
                         _streamingText.value = ""
                         _streamingReasoning.value = ""
                         _notice.tryEmit("该接口不支持 Fast 加速，已按 Standard 重发")
+                        continue
+                    }
+                    // 接口不支持 tools：去掉工具重发一次，保证对话本身可用
+                    if (failure != null && params.tools.isNotEmpty() &&
+                        _streamingText.value.isBlank() && looksLikeToolsRejection(failure!!)
+                    ) {
+                        params = params.copy(tools = emptyList(), executeTool = null)
+                        failure = null
+                        _streamingText.value = ""
+                        _streamingReasoning.value = ""
+                        _notice.tryEmit("该接口不支持工具调用，已关闭工具重发")
                         continue
                     }
                     if (!retry) break
@@ -575,7 +625,7 @@ class ChatViewModel(
             }
 
             // 响应结束后异步生成图片描述，供后续对话注入文字、避免重复发送原图
-            if (!cancelled) {
+            if (!cancelled && needDigest) {
                 viewModelScope.launch(Dispatchers.IO) {
                     runCatching { generateImageDigests(conversationId, provider, model) }
                 }
@@ -636,10 +686,11 @@ class ChatViewModel(
                             allMessages,
                             conversation.summarizedUpTo,
                             speakerNames = true,
-                            supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC
+                            supportsAudio = provider.protocol != Provider.PROTOCOL_ANTHROPIC,
+                            nativeImage = MediaCapability.supportsNativeImage(provider, model) != false
                         )
                     }
-                    val (tools, toolExecutor) = searchConfig()
+                    val (tools, toolExecutor) = toolsConfig()
                     val params = ChatParams(
                         model = model,
                         messages = history,
@@ -771,7 +822,8 @@ class ChatViewModel(
         summarizedUpTo: Long,
         speakerNames: Boolean = false,
         supportsAudio: Boolean = true,
-        nativeVideo: Boolean = false
+        nativeVideo: Boolean = false,
+        nativeImage: Boolean = true
     ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
@@ -817,8 +869,17 @@ class ChatViewModel(
                 when {
                     attachment.isImage -> {
                         when {
-                            isLatestUser -> AttachmentStore.readBase64(attachment)?.let {
-                                images += ApiImage(attachment.mime, it)
+                            // 当前模型自己会看图：直接给原图，效果最好、也不额外花描述请求
+                            isLatestUser && nativeImage ->
+                                AttachmentStore.readBase64(attachment)?.let {
+                                    images += ApiImage(attachment.mime, it)
+                                }
+                            // 当前模型看不了图：用视觉模型生成的描述代替原图
+                            isLatestUser -> {
+                                val content = attachment.digest.ifBlank {
+                                    "（当前模型不支持看图，也没能生成图片描述）"
+                                }
+                                parts += "【图片：${attachment.name}】$content"
                             }
                             wantsImage -> {
                                 val content = attachment.digest.ifBlank { "（图片内容未记录）" }
@@ -936,9 +997,15 @@ class ChatViewModel(
                     describeImage(visionProvider, visionModelName, attachment, base64)
                 }
                 if (caption.isBlank()) {
-                    if (settings.visionModel.isNotBlank() && !visionWarned) {
+                    if (!visionWarned) {
                         visionWarned = true
-                        _notice.tryEmit("图片/视频描述生成失败，请检查「图像理解」模型配置")
+                        _notice.tryEmit(
+                            if (settings.visionModel.isBlank()) {
+                                "当前模型看不了图片，且没配「图像理解」视觉模型，图片内容未能解析"
+                            } else {
+                                "图片/视频描述生成失败，请检查「图像理解」模型配置"
+                            }
+                        )
                     }
                     attachment
                 } else {
@@ -986,8 +1053,9 @@ class ChatViewModel(
         }.getOrDefault("")
     }
 
-    /** 识图模型：设置里指定了就用它，否则回退当前会话的模型 */
+    /** 识图模型：优先用当前会话的模型（它自己会看图），看不了才用设置里指定的视觉模型 */
     private fun resolveVisionTarget(provider: Provider, model: String): Pair<Provider, String> {
+        if (MediaCapability.supportsNativeImage(provider, model) != false) return provider to model
         val visionModel = settings.visionModel.trim()
         if (visionModel.isBlank()) return provider to model
         val target = settings.visionProviderId
@@ -1405,6 +1473,115 @@ class ChatViewModel(
 
     // ------------------------------------------------------------ 模型选择
 
+    /** 汇总所有可用工具：联网搜索 + 文件读写 */
+    private fun toolsConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        val (searchTools, searchExec) = searchConfig()
+        val (fileTools, fileExec) = fileConfig()
+        val tools = searchTools + fileTools
+        if (tools.isEmpty()) return emptyList<ApiTool>() to null
+        val executor: suspend (ApiToolCall) -> String = { call ->
+            when (call.name) {
+                "file_write", "file_read", "file_list" ->
+                    fileExec?.invoke(call) ?: "文件工具当前不可用"
+                else -> searchExec?.invoke(call) ?: "搜索工具当前不可用"
+            }
+        }
+        return tools to executor
+    }
+
+    /**
+     * 文件工具：模型可以把结果写成文件交付，也可以读回自己写过的文件。
+     * 统一落在应用私有 outputs 目录，只能写文本。
+     */
+    private fun fileConfig(): Pair<List<ApiTool>, (suspend (ApiToolCall) -> String)?> {
+        if (!settings.fileToolsEnabled) return emptyList<ApiTool>() to null
+        val context = settings.appContext
+
+        val writeTool = ApiTool(
+            name = "file_write",
+            description = "把文本内容写成文件并保存到本机，用于交付成果。" +
+                "当用户要你产出文档、报告、清单、代码、表格(csv)、网页(html)等文件时调用。" +
+                "文件名要带扩展名，例如 学习计划.md、分析报告.md、数据.csv、index.html。",
+            parameters = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("name", JSONObject().apply {
+                        put("type", "string")
+                        put("description", "文件名，含扩展名，不要带路径")
+                    })
+                    put("content", JSONObject().apply {
+                        put("type", "string")
+                        put("description", "文件完整内容")
+                    })
+                })
+                put("required", JSONArray().put("name").put("content"))
+            }
+        )
+
+        val readTool = ApiTool(
+            name = "file_read",
+            description = "读取之前写入过的文件内容，用于续写、修改或核对。",
+            parameters = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject().apply {
+                    put("name", JSONObject().apply {
+                        put("type", "string")
+                        put("description", "文件名，含扩展名")
+                    })
+                })
+                put("required", JSONArray().put("name"))
+            }
+        )
+
+        val listTool = ApiTool(
+            name = "file_list",
+            description = "列出当前已经产出的所有文件。",
+            parameters = JSONObject().apply {
+                put("type", "object")
+                put("properties", JSONObject())
+                put("required", JSONArray())
+            }
+        )
+
+        val executor: suspend (ApiToolCall) -> String = { call ->
+            val args = runCatching { JSONObject(call.arguments.ifBlank { "{}" }) }
+                .getOrDefault(JSONObject())
+            when (call.name) {
+                "file_write" -> {
+                    val name = args.optString("name").trim()
+                    val content = args.optString("content")
+                    if (name.isBlank()) {
+                        "缺少文件名，请用 name 字段给出带扩展名的文件名"
+                    } else if (content.isEmpty()) {
+                        "内容为空，未写入。请在 content 里给出完整内容"
+                    } else {
+                        val file = FileVault.write(context, name, content)
+                        _notice.tryEmit("已生成文件 ${file.name}")
+                        "已写入 ${file.name}（${file.length()} 字节）。用户可在侧边栏「文件产物」里打开或导出。"
+                    }
+                }
+                "file_read" -> {
+                    val name = args.optString("name").trim()
+                    val result = FileVault.read(context, name)
+                    when {
+                        result == null -> "没有找到 $name，可以先用 file_list 看有哪些文件"
+                        result.second -> result.first + "\n……（内容过长，已截断）"
+                        else -> result.first
+                    }
+                }
+                else -> {
+                    val files = FileVault.list(context)
+                    if (files.isEmpty()) {
+                        "还没有产出文件"
+                    } else {
+                        files.joinToString("\n") { "${it.name}（${it.length()} 字节）" }
+                    }
+                }
+            }
+        }
+        return listOf(writeTool, readTool, listTool) to executor
+    }
+
     /**
      * 联网搜索工具：开启且填写了搜索 Key 时，向模型暴露 web_search 工具，
      * 由模型自行决定是否搜索、搜索什么。
@@ -1574,4 +1751,15 @@ private fun looksLikeServiceTierRejection(message: String): Boolean {
         text.contains("unrecognized") || text.contains("unexpected") ||
         text.contains("invalid") || text.contains("不支持") || text.contains("参数")
     return mentionsField && looksRejected
+}
+
+/** 接口是否因为 tools 字段拒收请求 */
+private fun looksLikeToolsRejection(message: String): Boolean {
+    val text = message.lowercase()
+    val mentionsTools = text.contains("tool") || text.contains("function") || text.contains("工具")
+    val looksRejected = text.contains("400") || text.contains("422") ||
+        text.contains("unsupported") || text.contains("not supported") ||
+        text.contains("unknown") || text.contains("unrecognized") ||
+        text.contains("invalid") || text.contains("不支持") || text.contains("参数")
+    return mentionsTools && looksRejected
 }

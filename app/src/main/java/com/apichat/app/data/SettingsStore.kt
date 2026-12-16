@@ -8,6 +8,9 @@ import androidx.compose.runtime.setValue
 /** 简单的本地设置存储 */
 class SettingsStore(context: Context) {
 
+    /** 供文件类工具落盘使用 */
+    val appContext: Context = context.applicationContext
+
     private val prefs = context.getSharedPreferences("apichat_settings", Context.MODE_PRIVATE)
 
     var themeMode by mutableStateOf(prefs.getString(KEY_THEME, THEME_SYSTEM) ?: THEME_SYSTEM)
@@ -58,6 +61,10 @@ class SettingsStore(context: Context) {
 
     /** 速度档位：Fast 走 service_tier=priority（更快但更贵），Standard 不发送该字段 */
     var fastMode by mutableStateOf(prefs.getBoolean(KEY_FAST_MODE, false))
+        private set
+
+    /** 文件读写：允许模型写文件产出交付物、读回自己写过的文件 */
+    var fileToolsEnabled by mutableStateOf(prefs.getBoolean(KEY_FILE_TOOLS, true))
         private set
 
     /** 联网搜索：允许模型自行调用搜索工具 */
@@ -148,6 +155,11 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_FAST_MODE, value).apply()
     }
 
+    fun updateFileToolsEnabled(value: Boolean) {
+        fileToolsEnabled = value
+        prefs.edit().putBoolean(KEY_FILE_TOOLS, value).apply()
+    }
+
     fun updateWebSearchEnabled(value: Boolean) {
         webSearchEnabled = value
         prefs.edit().putBoolean(KEY_WEB_SEARCH, value).apply()
@@ -182,6 +194,7 @@ class SettingsStore(context: Context) {
         private const val KEY_VISION_MODEL = "vision_model"
         private const val KEY_VIDEO_DIRECT = "video_direct"
         private const val KEY_FAST_MODE = "fast_mode"
+        private const val KEY_FILE_TOOLS = "file_tools_enabled"
         private const val KEY_WEB_SEARCH = "web_search_enabled"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_API_KEY = "search_api_key"

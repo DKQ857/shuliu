@@ -294,7 +294,7 @@ fun SettingsScreen(
 
             SettingsSection(title = "图像理解（可选）") {
                 Text(
-                    text = "主模型看不了图片时，可指定一个支持视觉的模型为图片生成文字描述，后续追问会基于描述回答。留空则关闭。",
+                    text = "识图优先用当前会话的模型：它会看图就直接发原图，效果最好也不多花一次请求。只有当前模型看不了图时，才回退到这里指定的视觉模型生成文字描述。留空则看不了图时只提示，不额外请求。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -337,7 +337,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "需填支持图像输入的模型，并使用所选供应商的 Key。",
+                    text = "填支持图像输入的模型（如 glm-4v-flash、qwen-vl-max、doubao-seed-1-6），使用所选供应商的 Key。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -368,6 +368,36 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "直传上限 15 MB；更大的视频或模型不支持时，仍按 6 张关键帧发送。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            SettingsSection(title = "文件读写") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "允许模型产出文件",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "开启后模型可以调用 file_write 写文件、file_read 读回、file_list 列出，产出放在侧边栏「文件产物」里，支持打开、分享和导出到下载目录。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.fileToolsEnabled,
+                        onCheckedChange = { settings.updateFileToolsEnabled(it) }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "只写文本类文件（md / txt / csv / json / html / 代码），单文件上限 200 KB；接口不支持工具调用时会自动关掉工具重发。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
