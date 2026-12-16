@@ -2365,6 +2365,25 @@ private fun ProviderPickRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                val tag = when (provider.protocol) {
+                    Provider.PROTOCOL_RESPONSES -> "Responses"
+                    Provider.PROTOCOL_ANTHROPIC -> "Claude"
+                    else -> ""
+                }
+                if (tag.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 if (provider.modelList.isNotEmpty()) {
                     Text(
                         text = provider.modelList.size.toString(),

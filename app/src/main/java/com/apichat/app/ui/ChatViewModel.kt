@@ -464,7 +464,8 @@ class ChatViewModel(
                             MediaCapability.MAX_RESPONSES_VIDEO_BYTES
                         } else {
                             MediaCapability.MAX_NATIVE_VIDEO_BYTES
-                        }
+                        },
+                        videoFramesFallback = settings.videoFramesFallback
                     )
                 }
 
@@ -930,7 +931,8 @@ class ChatViewModel(
         supportsAudio: Boolean = true,
         nativeVideo: Boolean = false,
         nativeImage: Boolean = true,
-        videoLimitBytes: Long = MediaCapability.MAX_NATIVE_VIDEO_BYTES
+        videoLimitBytes: Long = MediaCapability.MAX_NATIVE_VIDEO_BYTES,
+        videoFramesFallback: Boolean = true
     ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
@@ -1008,12 +1010,16 @@ class ChatViewModel(
                                 videos += ApiVideo(attachment.mime, base64)
                                 // 同时附少量关键帧：中转站有可能把 video_url 丢掉却不报错，
                                 // 模型就只剩文字、什么都看不到，附几帧至少能看见画面
-                                val frames = AttachmentStore.existingFrames(attachment)
-                                    .take(3)
-                                    .mapNotNull { AttachmentStore.readBase64(it) }
+                                val frames = if (videoFramesFallback) {
+                                    AttachmentStore.existingFrames(attachment)
+                                        .take(3)
+                                        .mapNotNull { AttachmentStore.readBase64(it) }
+                                } else {
+                                    emptyList()
+                                }
                                 frames.forEach { images += ApiImage("image/jpeg", it) }
                                 parts += if (frames.isEmpty()) {
-                                    header + "（视频原文件已随消息上传，含原声音轨）"
+                                    header + "（视频原文件已随消息上传，含原声音轨；请直接按这段视频作答）"
                                 } else {
                                     header + "（视频原文件已随消息上传，含原声音轨，请优先按视频理解；" +
                                         "若你这侧读不到视频，就按随后附上的 ${frames.size} 张关键帧描述画面）"

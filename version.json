@@ -1,8 +1,8 @@
 {
-  "versionCode": 40,
-  "versionName": "2.9.2",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.2/Shuliu-v2.9.2.apk",
-  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.2/Shuliu-v2.9.2.apk",
+  "versionCode": 41,
+  "versionName": "2.9.3",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.3/Shuliu-v2.9.3.apk",
+  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.3/Shuliu-v2.9.3.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "发视频时会先弹一条「视频发送方式」提示：直传还是关键帧，以及为什么（协议没启用直传 / 文件超出上限 / 具体协议名）。这样不用猜模型为什么说看不到视频。其余同 2.9.1。"
+  "notes": "新增两个排障/辨识能力：①设置-视频附件里的「直传时附带关键帧兜底」可以关掉，关掉后只发原文件不附一张图，用来验证中转到底有没有把视频交给模型；②模型面板里供应商名字后面加了协议小标签（Responses / Claude），同名模型不再选错。"
 }

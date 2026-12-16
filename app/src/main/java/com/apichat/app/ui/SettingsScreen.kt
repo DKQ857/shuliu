@@ -444,6 +444,32 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "直传时附带关键帧兜底",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "开着更保险：接口把视频吞掉也还能看见画面。关掉就只发原文件、一张图都不附——用来验证中转到底有没有把视频交给模型：关掉后模型还能描述画面，说明视频到了；说「什么都没收到」，就是被中转吞了。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.videoFramesFallback,
+                        onCheckedChange = { settings.updateVideoFramesFallback(it) }
+                    )
+                }
             }
 
             SettingsSection(title = "文件读写") {
