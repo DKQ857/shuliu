@@ -454,8 +454,14 @@ object ChatApi {
 
     private fun responsesStream(provider: Provider, params: ChatParams): Flow<StreamEvent> =
         flow {
-            val input = buildResponsesInput(provider, params)
+            val uploadErrors = mutableListOf<String>()
+            val input = buildResponsesInput(provider, params, uploadErrors)
             val hasVideo = params.messages.any { it.videos.isNotEmpty() }
+            // 素材没传上去（多为中转未开放 /files）：直接报出真实原因，交给上层回退关键帧
+            if (uploadErrors.isNotEmpty()) {
+                emit(StreamEvent.Failed(uploadErrors.first()))
+                return@flow
+            }
             var rounds = 0
             while (true) {
                 val state = ResponsesState()
@@ -528,7 +534,11 @@ object ChatApi {
             emit(StreamEvent.Completed)
         }.flowOn(Dispatchers.IO)
 
-    private suspend fun buildResponsesInput(provider: Provider, params: ChatParams): JSONArray {
+    private suspend fun buildResponsesInput(
+        provider: Provider,
+        params: ChatParams,
+        errors: MutableList<String> = mutableListOf()
+    ): JSONArray {
         val input = JSONArray()
         params.messages.forEach { message ->
             if (message.role == "assistant") {
@@ -552,7 +562,7 @@ object ChatApi {
             message.audios.forEach { audio ->
                 val fileId = runCatching {
                     uploadToFiles(provider, audio.base64, fileNameFor(audio.mime, "mp3"))
-                }.getOrNull()
+                }.onFailure { errors += "音频上传失败：${it.message}" }.getOrNull()
                 if (fileId != null) {
                     content.put(
                         JSONObject().put("type", "input_audio").put("file_id", fileId)
@@ -562,7 +572,7 @@ object ChatApi {
             message.videos.forEach { video ->
                 val fileId = runCatching {
                     uploadToFiles(provider, video.base64, fileNameFor(video.mime, "mp4"))
-                }.getOrNull()
+                }.onFailure { errors += "视频上传失败：${it.message}" }.getOrNull()
                 if (fileId != null) {
                     content.put(
                         JSONObject().apply {

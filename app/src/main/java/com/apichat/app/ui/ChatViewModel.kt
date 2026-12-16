@@ -564,7 +564,11 @@ class ChatViewModel(
                         failure = null
                         _streamingText.value = ""
                         _streamingReasoning.value = ""
-                        _notice.tryEmit("该模型不接受视频直传，已改用关键帧")
+                        val reason = failure?.replace("\n", " ")?.take(90).orEmpty()
+                        _notice.tryEmit(
+                            if (reason.isBlank()) "该模型不接受视频直传，已改用关键帧"
+                            else "视频直传失败：$reason（已改用关键帧）"
+                        )
                         continue
                     }
                     // 模型实际不收图片：改用视觉模型写描述，再以纯文本重发一次
