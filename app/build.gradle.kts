@@ -13,8 +13,8 @@ android {
         applicationId = "com.apichat.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "2.9.3"
+        versionCode = 42
+        versionName = "2.9.4"
     }
 
     buildTypes {
@@ -69,6 +69,7 @@ dependencies {
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
 
 
 

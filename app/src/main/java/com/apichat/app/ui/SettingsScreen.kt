@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apichat.app.BuildConfig
+import com.apichat.app.api.WebSearch
 import com.apichat.app.data.ChatPreset
 import com.apichat.app.data.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,8 @@ fun SettingsScreen(
     var searchKeyDraft by remember { mutableStateOf("") }
     var editingSearchKey by remember { mutableStateOf(settings.searchApiKey.isBlank()) }
     var editingPreset by remember { mutableStateOf<ChatPreset?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     editingPreset?.let { preset ->
         PresetEditorDialog(
@@ -609,6 +612,38 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val key = settings.searchApiKey
+                            if (key.isBlank()) {
+                                Toast.makeText(context, "先保存搜索 Key", Toast.LENGTH_SHORT).show()
+                            } else {
+                                scope.launch {
+                                    Toast.makeText(context, "正在测试搜索…", Toast.LENGTH_SHORT).show()
+                                    val result = runCatching {
+                                        WebSearch.search(settings.searchProvider, key, "今天的热点新闻")
+                                    }
+                                    result.onSuccess {
+                                        Toast.makeText(
+                                            context,
+                                            "搜索正常，返回 ${it.length} 字",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }.onFailure {
+                                        Toast.makeText(
+                                            context,
+                                            it.message ?: "搜索失败",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("测试搜索") }
+                }
             }
 
             SettingsSection(title = "关于") {

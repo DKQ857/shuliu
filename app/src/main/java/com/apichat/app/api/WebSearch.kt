@@ -118,7 +118,13 @@ object WebSearch {
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IOException("$name 搜索失败 (HTTP ${response.code})")
+                val detail = text.replace(Regex("\\s+"), " ").take(160)
+                val hint = when (response.code) {
+                    401, 403 -> "Key 无效、没开通或余额为 0"
+                    429 -> "调用太频繁或额度用尽"
+                    else -> "服务端拒绝了请求"
+                }
+                throw IOException("$name 搜索失败（HTTP ${response.code}，$hint）${if (detail.isBlank()) "" else "：$detail"}")
             }
             return runCatching { JSONObject(text) }
                 .getOrElse { throw IOException("$name 返回了无法解析的内容") }

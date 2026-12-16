@@ -1,8 +1,8 @@
 {
-  "versionCode": 41,
-  "versionName": "2.9.3",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.3/Shuliu-v2.9.3.apk",
-  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.3/Shuliu-v2.9.3.apk",
+  "versionCode": 42,
+  "versionName": "2.9.4",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.9.4/Shuliu-v2.9.4.apk",
+  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.9.4/Shuliu-v2.9.4.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "新增两个排障/辨识能力：①设置-视频附件里的「直传时附带关键帧兜底」可以关掉，关掉后只发原文件不附一张图，用来验证中转到底有没有把视频交给模型；②模型面板里供应商名字后面加了协议小标签（Responses / Claude），同名模型不再选错。"
+  "notes": "联网搜索报错说清楚了：之前只显示 HTTP 403，现在会写明「Key 无效、没开通或余额为 0」，并附上游返回的原始片段。设置页搜索区新增「测试搜索」按钮，点一下就能单独验证 Key，不用去聊天里试。"
 }
