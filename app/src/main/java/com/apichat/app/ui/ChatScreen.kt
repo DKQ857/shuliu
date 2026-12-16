@@ -12,6 +12,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -2091,7 +2093,6 @@ private fun ModelPickerSheet(
     onManageProviders: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     var expandedProviders by remember(activeProviderId) {
         mutableStateOf(setOfNotNull(activeProviderId))
@@ -2104,10 +2105,8 @@ private fun ModelPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp)
         ) {
             ReasoningCard(
                 modelName = activeModel ?: "未选择模型",
@@ -2116,124 +2115,168 @@ private fun ModelPickerSheet(
                 onReasoningChange = onReasoningChange,
                 onFastModeToggle = onFastModeToggle,
                 onModelClick = {
-                    scope.launch {
-                        if (scrollState.maxValue > 0) {
-                            scrollState.animateScrollTo(scrollState.maxValue)
-                        }
-                    }
+                    activeProviderId?.let { expandedProviders = expandedProviders + it }
                 },
                 onResetEffort = { onReasoningChange("") }
             )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "拖滑条选推理强度（最右 auto 不发送 reasoning_effort），点闪电切 Fast / Standard，点供应商展开模型。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            if (providers.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp, start = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "还没有配置任何供应商，请先添加。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp)
+                    text = "切换模型",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            } else {
-                Row(
-                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "闪电切 Fast · 滑条调推理强度",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onManageProviders,
+                    contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     Text(
-                        text = "切换模型",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "管理",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
-                }
-                providers.forEach { provider ->
-                    val expanded = provider.id in expandedProviders
-                    val isActiveProvider = provider.id == activeProviderId
-                    Surface(
-                        onClick = {
-                            expandedProviders = if (expanded) {
-                                expandedProviders - provider.id
-                            } else {
-                                expandedProviders + provider.id
-                            }
-                        },
-                        color = if (isActiveProvider) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
-                        } else {
-                            Color.Transparent
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = provider.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (isActiveProvider) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Icon(
-                                imageVector = Icons.Outlined.ChevronRight,
-                                contentDescription = if (expanded) "收起" else "展开",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .rotate(if (expanded) 90f else 0f)
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = expanded) {
-                        Column {
-                            val models = provider.modelList
-                            if (models.isEmpty()) {
-                                Text(
-                                    text = "未设置模型",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 20.dp, bottom = 6.dp)
-                                )
-                            }
-                            models.forEach { model ->
-                                val selected = isActiveProvider && model == activeModel
-                                ModelRow(
-                                    model = model,
-                                    selected = selected,
-                                    onClick = { onSelect(provider.id, model) }
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                        }
-                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextButton(
-                onClick = onManageProviders,
-                modifier = Modifier.padding(top = 4.dp)
+            Spacer(Modifier.height(2.dp))
+
+            if (providers.isEmpty()) {
+                Text(
+                    text = "还没有配置任何供应商，点右上「管理」添加。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp, horizontal = 4.dp)
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 356.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(providers, key = { it.id }) { provider ->
+                        val expanded = provider.id in expandedProviders
+                        ProviderPickRow(
+                            provider = provider,
+                            expanded = expanded,
+                            active = provider.id == activeProviderId,
+                            activeModel = activeModel,
+                            onToggle = {
+                                expandedProviders = if (expanded) {
+                                    expandedProviders - provider.id
+                                } else {
+                                    expandedProviders + provider.id
+                                }
+                            },
+                            onSelect = { model -> onSelect(provider.id, model) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 供应商行：点一下展开它下面的模型，当前供应商带圆点 */
+@Composable
+private fun ProviderPickRow(
+    provider: Provider,
+    expanded: Boolean,
+    active: Boolean,
+    activeModel: String?,
+    onToggle: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    Column {
+        Surface(
+            onClick = onToggle,
+            color = if (active) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+            } else {
+                Color.Transparent
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("管理供应商")
+                Text(
+                    text = provider.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (provider.modelList.isNotEmpty()) {
+                    Text(
+                        text = provider.modelList.size.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (active) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(if (expanded) 90f else 0f)
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, top = 2.dp, bottom = 6.dp)
+            ) {
+                if (provider.modelList.isEmpty()) {
+                    Text(
+                        text = "这个供应商还没有模型，去「管理」里填",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 14.dp, top = 4.dp, bottom = 6.dp)
+                    )
+                }
+                provider.modelList.forEach { model ->
+                    ModelRow(
+                        model = model,
+                        selected = active && model == activeModel,
+                        onClick = { onSelect(model) }
+                    )
+                }
             }
         }
     }

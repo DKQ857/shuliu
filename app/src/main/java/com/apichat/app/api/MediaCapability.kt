@@ -28,6 +28,18 @@ object MediaCapability {
         "qwen3-vl", "qwen2.5-vl", "qwen-vl", "qwen-omni", "omni"
     )
 
+    /**
+     * 只看模型名的多模态关键词：AI快站、OneAPI 这类中转站的 host 无法预判，
+     * 只要模型名本身是原生多模态（能收视频/音频），就直接按直传试一次，
+     * 失败会由 startGeneration 自动退回关键帧。
+     */
+    private val MULTIMODAL_NAME_HINTS = listOf(
+        "gpt-4o", "gpt-4.1", "gpt-5", "gpt-6", "chatgpt-4o",
+        "gemini", "claude-3", "claude-4", "claude-sonnet", "claude-opus",
+        "vl", "omni", "vision", "qwen-omni", "qvq", "grok-4",
+        "seed-1-6", "seed-1.6", "seed-1-8", "seed-1.8"
+    )
+
     fun supportsNativeVideo(provider: Provider, model: String, force: Boolean): Boolean {
         if (provider.protocol == Provider.PROTOCOL_ANTHROPIC) return false
         // 用户在设置里显式打开「视频直传」，对任意 OpenAI 兼容接口放行
@@ -36,7 +48,8 @@ object MediaCapability {
         val name = model.lowercase()
         if (host.contains("volces.com")) return ARK_VIDEO_MODELS.any { name.contains(it) }
         if (host.contains("dashscope")) return DASHSCOPE_VIDEO_MODELS.any { name.contains(it) }
-        return false
+        // 中转站：模型名本身是多模态就放行（视频原文件带音轨，模型能视听结合）
+        return MULTIMODAL_NAME_HINTS.any { name.contains(it) }
     }
 
     /** 这个视频附件是否适合直传（太大就只能走关键帧） */    fun canSendNatively(attachment: Attachment): Boolean =

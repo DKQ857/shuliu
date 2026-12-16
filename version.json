@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
-  "versionName": "2.8.3",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.3/Shuliu-v2.8.3.apk",
+  "versionCode": 36,
+  "versionName": "2.8.4",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.4/Shuliu-v2.8.4.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "公式不再裸露：\\frac、\\sqrt、上下标、希腊字母等 LaTeX 自动转成可读的数学写法，独立公式居中显示。新增「文件产物」：模型可以用 file_write 写文档/清单/代码并保存，file_read 读回、file_list 列目录，侧边栏进入后可打开、分享、导出到下载目录。识图优先用当前模型，看不了才用外接视觉模型描述。"
+  "notes": "视频不再一律拆成关键帧：原生多模态模型（gpt-4o/5/6、gemini、*-vl、omni、豆包 seed 等）在任意中转站都会直接传原视频，保留原声音轨，可以视听结合；直传失败自动退回关键帧。模型面板重做：推理卡片固定不随列表滚动，供应商列表单独滚动、展开有动画，去掉冗长说明，管理入口收到标题右侧。"
 }

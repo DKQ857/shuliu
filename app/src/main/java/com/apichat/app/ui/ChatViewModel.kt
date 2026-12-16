@@ -468,8 +468,9 @@ class ChatViewModel(
                         }
                     }
                     // 供应商声称支持视频但实际拒收：退回关键帧再试一次
+                    val videoInPayload = params.messages.any { it.videos.isNotEmpty() }
                     if (failure != null && nativeVideo && _streamingText.value.isBlank() &&
-                        MediaCapability.looksLikeVideoRejection(failure!!)
+                        (videoInPayload || MediaCapability.looksLikeVideoRejection(failure!!))
                     ) {
                         nativeVideo = false
                         history = withContext(Dispatchers.IO) {

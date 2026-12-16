@@ -355,7 +355,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "把原始视频直接发给模型（video_url）。豆包、通义等已知支持的模型会自动直传；打开后对任意 OpenAI 兼容接口放行，失败会自动回退关键帧。",
+                            text = "把原始视频（含原声音轨）直接发给模型（video_url），模型可以视听结合。豆包、通义，以及 gpt-4o/5/6、gemini、*-vl、omni 这类原生多模态模型会自动直传，中转站按模型名判断；打开后对任意 OpenAI 兼容接口放行，失败会自动回退关键帧。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
