@@ -13,7 +13,8 @@ data class UpdateInfo(
     val versionName: String,
     val url: String,
     val pageUrl: String,
-    val notes: String
+    val notes: String,
+    val mirrorUrl: String = ""
 )
 
 /**
@@ -33,11 +34,16 @@ object UpdateChecker {
         .build()
 
     fun check(): UpdateInfo? {
+        val stamp = System.currentTimeMillis()
         manifestUrls.forEach { manifestUrl ->
             val info = runCatching {
+                // Gitee / GitHub 的 raw 都有 CDN 缓存，必须带时间戳并禁用本地与中间缓存，
+                // 否则发版后应用会一直读到旧的 version.json，检测不到新版本
                 val request = Request.Builder()
-                    .url(manifestUrl)
+                    .url("$manifestUrl?t=$stamp")
                     .addHeader("Accept", "application/json")
+                    .addHeader("Cache-Control", "no-cache, no-store")
+                    .addHeader("Pragma", "no-cache")
                     .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@use null
@@ -48,7 +54,8 @@ object UpdateChecker {
                         versionName = json.optString("versionName"),
                         url = json.optString("url"),
                         pageUrl = json.optString("pageUrl"),
-                        notes = json.optString("notes")
+                        notes = json.optString("notes"),
+                        mirrorUrl = json.optString("giteeUrl")
                     )
                 }
             }.getOrNull()
@@ -57,9 +64,14 @@ object UpdateChecker {
         return null
     }
 
-    fun download(url: String, target: File, onProgress: (Long, Long) -> Unit): File {
+    fun download(
+        url: String,
+        target: File,
+        mirror: String = "",
+        onProgress: (Long, Long) -> Unit
+    ): File {
         var lastError: Exception? = null
-        candidates(url).forEach { candidate ->
+        candidates(url, mirror).forEach { candidate ->
             try {
                 if (target.exists()) target.delete()
                 downloadOnce(candidate, target, onProgress)
@@ -71,14 +83,16 @@ object UpdateChecker {
         throw lastError ?: IOException("下载失败")
     }
 
-    /** GitHub 资源在部分网络下不可达，优先走镜像，最后回退直连 */
-    private fun candidates(url: String): List<String> {
-        if (!url.contains("github.com/")) return listOf(url)
-        return listOf(
-            "https://ghproxy.net/$url",
-            "https://gh-proxy.com/$url",
-            url
-        )
+    /** 下载顺序：Gitee 附件直链（国内最快）→ GitHub 镜像 → GitHub 直连 */
+    private fun candidates(url: String, mirror: String): List<String> {
+        val list = mutableListOf<String>()
+        if (mirror.isNotBlank()) list += mirror
+        if (url.contains("github.com/")) {
+            list += "https://ghproxy.net/$url"
+            list += "https://gh-proxy.com/$url"
+        }
+        list += url
+        return list.distinct()
     }
 
     private fun downloadOnce(url: String, target: File, onProgress: (Long, Long) -> Unit) {

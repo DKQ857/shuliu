@@ -898,7 +898,18 @@ class ChatViewModel(
                             val base64 = AttachmentStore.readBase64(attachment.path)
                             if (base64 != null) {
                                 videos += ApiVideo(attachment.mime, base64)
-                                parts += header + "（视频原文件已随消息上传，请直接按视频理解）"
+                                // 同时附少量关键帧：中转站有可能把 video_url 丢掉却不报错，
+                                // 模型就只剩文字、什么都看不到，附几帧至少能看见画面
+                                val frames = AttachmentStore.existingFrames(attachment)
+                                    .take(3)
+                                    .mapNotNull { AttachmentStore.readBase64(it) }
+                                frames.forEach { images += ApiImage("image/jpeg", it) }
+                                parts += if (frames.isEmpty()) {
+                                    header + "（视频原文件已随消息上传，含原声音轨）"
+                                } else {
+                                    header + "（视频原文件已随消息上传，含原声音轨，请优先按视频理解；" +
+                                        "若你这侧读不到视频，就按随后附上的 ${frames.size} 张关键帧描述画面）"
+                                }
                             } else {
                                 parts += header + "（视频读取失败）"
                             }
@@ -1265,11 +1276,11 @@ class ChatViewModel(
 
     // ------------------------------------------------------------ 应用更新
 
-    /** 检查更新；非手动时每天最多检查一次 */
+    /** 检查更新；非手动时 6 小时内最多自动检查一次 */
     fun checkForUpdates(manual: Boolean) {
         val state = _updateState.value
         if (state.checking || state.downloading) return
-        if (!manual && System.currentTimeMillis() - settings.lastUpdateCheck < 24 * 60 * 60 * 1000L) {
+        if (!manual && System.currentTimeMillis() - settings.lastUpdateCheck < 6 * 60 * 60 * 1000L) {
             return
         }
         viewModelScope.launch {
@@ -1309,7 +1320,7 @@ class ChatViewModel(
                 runCatching {
                     val target = File(appContext.cacheDir, "Shuliu-${info.versionName}.apk")
                     if (target.exists()) target.delete()
-                    UpdateChecker.download(info.url, target) { read, total ->
+                    UpdateChecker.download(info.url, target, mirror = info.mirrorUrl) { read, total ->
                         if (total > 0) {
                             _updateState.value = _updateState.value.copy(
                                 progress = read.toFloat() / total

@@ -1,7 +1,8 @@
 {
-  "versionCode": 36,
-  "versionName": "2.8.4",
-  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.4/Shuliu-v2.8.4.apk",
+  "versionCode": 37,
+  "versionName": "2.8.5",
+  "url": "https://github.com/DKQ857/shuliu/releases/download/v2.8.5/Shuliu-v2.8.5.apk",
+  "giteeUrl": "https://gitee.com/authdkq/shuliu/releases/download/v2.8.5/Shuliu-v2.8.5.apk",
   "pageUrl": "https://github.com/DKQ857/shuliu/releases/latest",
-  "notes": "视频不再一律拆成关键帧：原生多模态模型（gpt-4o/5/6、gemini、*-vl、omni、豆包 seed 等）在任意中转站都会直接传原视频，保留原声音轨，可以视听结合；直传失败自动退回关键帧。模型面板重做：推理卡片固定不随列表滚动，供应商列表单独滚动、展开有动画，去掉冗长说明，管理入口收到标题右侧。"
+  "notes": "自动检测更新修好了：之前读版本文档被 CDN 缓存卡住，发版后应用一直以为是最新；现在每次检查带时间戳、6 小时内自动查一次，下载优先走 Gitee 直链，更快。视频直传同时附 3 张关键帧：接口把原视频丢掉也能看见画面，文案也改得更明确。"
 }
