@@ -307,6 +307,7 @@ private fun ProviderCard(
 private fun ProtocolTag(protocol: String) {
     val label = when (protocol) {
         Provider.PROTOCOL_ANTHROPIC -> "Anthropic"
+        Provider.PROTOCOL_RESPONSES -> "Responses"
         Provider.PROTOCOL_VOLC_VIDEO -> "火山方舟·视频"
         Provider.PROTOCOL_WANX_VIDEO -> "通义万相·视频"
         else -> "OpenAI 兼容"
@@ -432,6 +433,11 @@ private fun ProviderEditorDialog(
                             onClick = { protocol = Provider.PROTOCOL_ANTHROPIC }
                         )
                         ProtocolChip(
+                            label = "Responses（音视频）",
+                            selected = protocol == Provider.PROTOCOL_RESPONSES,
+                            onClick = { protocol = Provider.PROTOCOL_RESPONSES }
+                        )
+                        ProtocolChip(
                             label = "火山方舟·视频",
                             selected = protocol == Provider.PROTOCOL_VOLC_VIDEO,
                             onClick = { protocol = Provider.PROTOCOL_VOLC_VIDEO }
@@ -488,7 +494,9 @@ private fun ProviderEditorDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         FieldLabel("模型列表")
-                        if (protocol == Provider.PROTOCOL_OPENAI) {
+                        if (protocol == Provider.PROTOCOL_OPENAI ||
+                            protocol == Provider.PROTOCOL_RESPONSES
+                        ) {
                             TextButton(
                                 enabled = !loadingModels,
                                 onClick = {

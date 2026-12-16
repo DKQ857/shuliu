@@ -15,6 +15,9 @@ object MediaCapability {
     /** 直传需要把视频塞进请求体，base64 会再膨胀约 1/3，所以限制原始大小 */
     const val MAX_NATIVE_VIDEO_BYTES = 15_000_000L
 
+    /** Responses 通道先把视频传到 Files 再引用，不用塞进请求体，可以放宽到 40 MB */
+    const val MAX_RESPONSES_VIDEO_BYTES = 40_000_000L
+
     /** 火山方舟（豆包）支持视频理解的模型 */
     private val ARK_VIDEO_MODELS = listOf(
         "doubao-seed-1-6", "doubao-seed-1.6",
@@ -42,6 +45,8 @@ object MediaCapability {
 
     fun supportsNativeVideo(provider: Provider, model: String, force: Boolean): Boolean {
         if (provider.protocol == Provider.PROTOCOL_ANTHROPIC) return false
+        // Responses 通道走 Files 上传 + video_read 工具，原生支持视频（含音轨）
+        if (provider.protocol == Provider.PROTOCOL_RESPONSES) return true
         // 用户在设置里显式打开「视频直传」，对任意 OpenAI 兼容接口放行
         if (force) return true
         val host = provider.baseUrl.lowercase()
@@ -52,8 +57,11 @@ object MediaCapability {
         return MULTIMODAL_NAME_HINTS.any { name.contains(it) }
     }
 
-    /** 这个视频附件是否适合直传（太大就只能走关键帧） */    fun canSendNatively(attachment: Attachment): Boolean =
-        attachment.isVideo && attachment.size in 1..MAX_NATIVE_VIDEO_BYTES
+    /** 这个视频附件是否适合直传（太大就只能走关键帧） */
+    fun canSendNatively(
+        attachment: Attachment,
+        limit: Long = MAX_NATIVE_VIDEO_BYTES
+    ): Boolean = attachment.isVideo && attachment.size in 1..limit
 
     /** 服务端的报错看起来像「不接受视频」，用于自动回退到关键帧 */
     fun looksLikeVideoRejection(message: String): Boolean {
@@ -72,6 +80,7 @@ object MediaCapability {
      * 报错后由 looksLikeImageRejection 兜底改用外接视觉模型描述。
      */
     fun supportsNativeImage(provider: Provider, model: String): Boolean? {
+        if (provider.protocol == Provider.PROTOCOL_RESPONSES) return true
         val name = model.lowercase().trim()
         if (name.isBlank()) return null
         val host = provider.baseUrl.lowercase()

@@ -401,7 +401,12 @@ class ChatViewModel(
                         conversation.summarizedUpTo,
                         supportsAudio = supportsAudio,
                         nativeVideo = nativeVideo,
-                        nativeImage = nativeImage
+                        nativeImage = nativeImage,
+                        videoLimitBytes = if (provider.protocol == Provider.PROTOCOL_RESPONSES) {
+                            MediaCapability.MAX_RESPONSES_VIDEO_BYTES
+                        } else {
+                            MediaCapability.MAX_NATIVE_VIDEO_BYTES
+                        }
                     )
                 }
 
@@ -824,7 +829,8 @@ class ChatViewModel(
         speakerNames: Boolean = false,
         supportsAudio: Boolean = true,
         nativeVideo: Boolean = false,
-        nativeImage: Boolean = true
+        nativeImage: Boolean = true,
+        videoLimitBytes: Long = MediaCapability.MAX_NATIVE_VIDEO_BYTES
     ): List<ApiMessage> {
         if (all.isEmpty()) return emptyList()
 
@@ -894,7 +900,9 @@ class ChatViewModel(
                         val duration = AttachmentStore.durationText(attachment.durationMs)
                         val header = "【视频：${attachment.name}" +
                             (if (duration.isNotBlank()) "，时长 $duration" else "") + "】"
-                        if (isLatestUser && nativeVideo && MediaCapability.canSendNatively(attachment)) {
+                        if (isLatestUser && nativeVideo &&
+                            MediaCapability.canSendNatively(attachment, videoLimitBytes)
+                        ) {
                             val base64 = AttachmentStore.readBase64(attachment.path)
                             if (base64 != null) {
                                 videos += ApiVideo(attachment.mime, base64)

@@ -132,6 +132,8 @@ data class Provider(
     companion object {
         const val PROTOCOL_OPENAI = "openai"
         const val PROTOCOL_ANTHROPIC = "anthropic"
+        /** OpenAI Responses API：/responses，支持音频直传与 video_read 视频理解 */
+        const val PROTOCOL_RESPONSES = "responses"
         const val PROTOCOL_VOLC_VIDEO = "volc-video"
         const val PROTOCOL_WANX_VIDEO = "wanx-video"
     }
